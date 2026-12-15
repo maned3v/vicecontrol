@@ -28,7 +28,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -47,6 +49,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -62,6 +65,10 @@ import com.manedev.npccontrol.render.GameRenderer
 import com.manedev.npccontrol.render.PlayerScore
 import com.manedev.npccontrol.render.playerColorRgb
 import java.util.Locale
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -86,9 +93,58 @@ class MainActivity : ComponentActivity() {
 
 private val ENTITY_OPTIONS = intArrayOf(250, 500, 1000, 2000, 4000)
 private val DURATION_OPTIONS = intArrayOf(60, 180, 300, 600)
-private val PANEL = Color(0xAA1B1030)
-private val HIGHLIGHT = Color(0x33FF3EA5)
 private const val RIVALS = 7
+
+// --- Stile dell'interfaccia: superfici scure e sobrie, un solo accento tenue, niente gradienti.
+private object Ui {
+    val Surface = Color(0xEB1F1B26)       // pannelli
+    val SurfaceRaised = Color(0xF22A2533) // bottoni secondari
+    val HudSurface = Color(0x8C1F1B26)    // HUD in gioco: semitrasparente (55%)
+    val HudRaised = Color(0x8C2A2533)
+    val Outline = Color(0x1FFFFFFF)       // bordi sottili
+    val Text = Color(0xFFF4EFEA)          // bianco caldo
+    val TextMuted = Color(0xB3F4EFEA)
+    val TextFaint = Color(0x73F4EFEA)
+    val Accent = Color(0xFF9FC3CF)        // azzurro polvere
+    val OnAccent = Color(0xFF15262C)
+    val AccentSoft = Color(0x2E9FC3CF)    // evidenziazioni
+    val Scrim = Color(0xF2121016)
+    val Shape = RoundedCornerShape(14.dp)
+    val ButtonShape = RoundedCornerShape(12.dp)
+
+    val Easy = Color(0xFFA8CBA0)   // salvia
+    val Normal = Color(0xFF9FC3CF) // azzurro polvere
+    val Hard = Color(0xFFE3A3B8)   // rosa antico
+}
+
+/** Cifre a larghezza fissa: timer e punteggi non "ballano" quando cambiano. */
+private val TabularNumbers = TextStyle(fontFeatureSettings = "tnum")
+
+private fun Modifier.panel(): Modifier =
+    this.background(Ui.Surface, Ui.Shape).border(1.dp, Ui.Outline, Ui.Shape)
+
+/** Variante semitrasparente per l'HUD sopra la scena di gioco. */
+private fun Modifier.hudPanel(): Modifier =
+    this.background(Ui.HudSurface, Ui.Shape).border(1.dp, Ui.Outline, Ui.Shape)
+
+private fun difficultyColor(d: Difficulty) = when (d) {
+    Difficulty.EASY -> Ui.Easy
+    Difficulty.NORMAL -> Ui.Normal
+    Difficulty.HARD -> Ui.Hard
+}
+
+/** Etichetta piccola in maiuscolo con spaziatura, per intestazioni di sezione. */
+@Composable
+private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(Locale.getDefault()),
+        color = Ui.TextFaint,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.2.sp,
+        modifier = modifier,
+    )
+}
 
 /** Nomi dei rivali della partita corrente (indice 0 = giocatore 1). */
 private val LocalRivalNames = staticCompositionLocalOf { emptyList<String>() }
@@ -109,6 +165,42 @@ private fun difficultyLabel(d: Difficulty): String = stringResource(
         Difficulty.HARD -> R.string.difficulty_hard
     },
 )
+
+/**
+ * Bottone dell'interfaccia. Secondario: superficie scura con bordo sottile.
+ * Primario: pieno nel colore d'accento. Attivo (pannello aperto): bordo e testo d'accento.
+ */
+@Composable
+private fun UiButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    active: Boolean = false,
+    translucent: Boolean = false,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 40.dp),
+        shape = Ui.ButtonShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = when {
+                primary -> Ui.Accent
+                translucent -> Ui.HudRaised
+                else -> Ui.SurfaceRaised
+            },
+            contentColor = when {
+                primary -> Ui.OnAccent
+                active -> Ui.Accent
+                else -> Ui.Text
+            },
+        ),
+        border = if (primary) null else BorderStroke(1.dp, if (active) Ui.Accent else Ui.Outline),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+    }
+}
 
 @Composable
 private fun GameScreen() {
@@ -142,6 +234,9 @@ private fun GameScreen() {
     val result = stats.result
     LaunchedEffect(result) {
         if (result == null) return@LaunchedEffect
+        // La schermata finale sostituisce i pannelli aperti, che altrimenti si vedrebbero sotto.
+        showSettings = false
+        showRecords = false
         val entry = HighScore(
             score = result.peakSizes[0],
             difficulty = difficulty,
@@ -185,21 +280,41 @@ private fun GameScreen() {
                 Row(verticalAlignment = Alignment.Top) {
                     Leaderboard(stats.scores)
                     Spacer(Modifier.weight(1f))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            formatClock(stats.remainingSeconds),
-                            color = Color.White,
-                            fontSize = 34.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.background(PANEL, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Column(
+                            Modifier.hudPanel().padding(horizontal = 14.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                formatClock(stats.remainingSeconds),
+                                color = Ui.Text,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = TabularNumbers,
+                            )
+                            Text(
+                                difficultyLabel(difficulty).uppercase(Locale.getDefault()),
+                                color = difficultyColor(difficulty),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp,
+                            )
+                        }
+                        val hudButton = Modifier.width(112.dp)
+                        UiButton("Reset", onClick = { restart(difficulty) }, modifier = hudButton, translucent = true)
+                        UiButton(
+                            if (showSettings) "Chiudi" else "Opzioni",
+                            onClick = { showSettings = !showSettings; showRecords = false },
+                            modifier = hudButton, active = showSettings, translucent = true,
                         )
-                        Text(difficultyLabel(difficulty), color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
-                        TextButton(onClick = { showSettings = !showSettings; showRecords = false }) {
-                            Text(if (showSettings) "Chiudi" else "Opzioni", color = Color.White)
-                        }
-                        TextButton(onClick = { showRecords = !showRecords; showSettings = false }) {
-                            Text(if (showRecords) "Chiudi" else "Record", color = Color.White)
-                        }
+                        UiButton(
+                            if (showRecords) "Chiudi" else "Record",
+                            onClick = { showRecords = !showRecords; showSettings = false },
+                            modifier = hudButton, active = showRecords, translucent = true,
+                        )
                     }
                 }
 
@@ -209,6 +324,7 @@ private fun GameScreen() {
                         entityCount = entityCount,
                         duration = duration,
                         shadows = shadows,
+                        current = difficulty,
                         onEntityCount = { entityCount = it },
                         onDuration = { duration = it },
                         onShadows = { shadows = it; renderer.setShadowsEnabled(it) },
@@ -225,6 +341,7 @@ private fun GameScreen() {
                     result = it,
                     scores = stats.scores,
                     records = records,
+                    current = difficulty,
                     lastRecord = lastRecord,
                     lastRecordPosition = lastRecordPosition,
                     onRestart = ::restart,
@@ -237,8 +354,8 @@ private fun GameScreen() {
 @Composable
 private fun Leaderboard(scores: List<PlayerScore>) {
     Column(
-        Modifier.background(PANEL, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        Modifier.hudPanel().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         scores.forEachIndexed { rank, s -> ScoreRow(rank + 1, s) }
     }
@@ -246,32 +363,43 @@ private fun Leaderboard(scores: List<PlayerScore>) {
 
 @Composable
 private fun ScoreRow(rank: Int, s: PlayerScore) {
-    val alpha = if (s.alive) 1f else 0.45f
+    val me = s.player == 0
+    val base = when {
+        !s.alive -> Ui.TextFaint
+        me -> Ui.Text
+        else -> Ui.TextMuted
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("$rank", color = Color.White.copy(alpha = alpha), modifier = Modifier.width(18.dp), fontSize = 13.sp)
-        Box(Modifier.size(10.dp).background(playerColor(s.player).copy(alpha = alpha), CircleShape))
+        Text("$rank", color = Ui.TextFaint, modifier = Modifier.width(18.dp), fontSize = 13.sp, style = TabularNumbers)
+        Box(Modifier.size(8.dp).background(playerColor(s.player).copy(alpha = if (s.alive) 0.9f else 0.35f), CircleShape))
         Text(
             playerName(s.player),
-            color = Color.White.copy(alpha = alpha),
+            color = base,
             fontSize = 13.sp,
-            fontWeight = if (s.player == 0) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (me) FontWeight.Bold else FontWeight.Normal,
             textDecoration = if (s.alive) null else TextDecoration.LineThrough,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 6.dp).width(110.dp),
+            modifier = Modifier.padding(start = 8.dp).width(108.dp),
         )
-        Text("${s.size}", color = Color.White.copy(alpha = alpha), fontSize = 13.sp)
+        Text(
+            "${s.size}",
+            color = base,
+            fontSize = 13.sp,
+            fontWeight = if (me) FontWeight.Bold else FontWeight.Medium,
+            style = TabularNumbers,
+        )
     }
 }
 
-/** Tre bottoni per iniziare una nuova partita con la difficoltà scelta. */
+/** Tre bottoni per una nuova partita; il livello in corso è l'azione primaria. */
 @Composable
-private fun NewMatchButtons(onRestart: (Difficulty) -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Nuova partita", color = Color.White, fontWeight = FontWeight.Bold)
+private fun NewMatchButtons(current: Difficulty, onRestart: (Difficulty) -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel("Nuova partita")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (d in Difficulty.entries) {
-                Button(onClick = { onRestart(d) }) { Text(difficultyLabel(d)) }
+                UiButton(difficultyLabel(d), onClick = { onRestart(d) }, primary = d == current)
             }
         }
     }
@@ -281,21 +409,32 @@ private fun NewMatchButtons(onRestart: (Difficulty) -> Unit) {
 private fun RecordsPanel(records: List<HighScore>, highlight: HighScore?) {
     val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     Column(
-        Modifier.fillMaxWidth().background(PANEL, RoundedCornerShape(12.dp)).padding(12.dp),
+        Modifier.fillMaxWidth().panel().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("I tuoi record", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("I tuoi record", color = Ui.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         if (records.isEmpty()) {
-            Text("Nessuna partita ancora conclusa.", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+            Text("Nessuna partita ancora conclusa.", color = Ui.TextMuted, fontSize = 13.sp)
+            return@Column
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
+            SectionLabel("#", Modifier.width(22.dp))
+            SectionLabel("Punti", Modifier.width(52.dp))
+            SectionLabel("Livello", Modifier.width(74.dp))
+            SectionLabel("Esito", Modifier.width(52.dp))
+            SectionLabel("Data")
         }
         records.forEachIndexed { i, r ->
-            val rowModifier = if (r == highlight) Modifier.background(HIGHLIGHT, RoundedCornerShape(6.dp)) else Modifier
-            Row(rowModifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${i + 1}", color = Color.White, fontSize = 13.sp, modifier = Modifier.width(22.dp))
-                Text("${r.score}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(48.dp))
-                Text(difficultyLabel(r.difficulty), color = Color.White, fontSize = 13.sp, modifier = Modifier.width(70.dp))
-                Text(if (r.won) "Vinta" else "", color = Color(0xFFFFD60A), fontSize = 13.sp, modifier = Modifier.width(44.dp))
-                Text(dateFormat.format(Date(r.timestampMillis)), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            val rowModifier = if (r == highlight) Modifier.background(Ui.AccentSoft, RoundedCornerShape(8.dp)) else Modifier
+            Row(
+                rowModifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${i + 1}", color = Ui.TextFaint, fontSize = 13.sp, style = TabularNumbers, modifier = Modifier.width(22.dp))
+                Text("${r.score}", color = Ui.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold, style = TabularNumbers, modifier = Modifier.width(52.dp))
+                Text(difficultyLabel(r.difficulty), color = difficultyColor(r.difficulty), fontSize = 13.sp, modifier = Modifier.width(74.dp))
+                Text(if (r.won) "Vinta" else "—", color = if (r.won) Ui.Text else Ui.TextFaint, fontSize = 13.sp, modifier = Modifier.width(52.dp))
+                Text(dateFormat.format(Date(r.timestampMillis)), color = Ui.TextMuted, fontSize = 12.sp, style = TabularNumbers)
             }
         }
     }
@@ -307,42 +446,65 @@ private fun SettingsPanel(
     entityCount: Int,
     duration: Float,
     shadows: Boolean,
+    current: Difficulty,
     onEntityCount: (Int) -> Unit,
     onDuration: (Float) -> Unit,
     onShadows: (Boolean) -> Unit,
     onRestart: (Difficulty) -> Unit,
 ) {
+    val chipColors = FilterChipDefaults.filterChipColors(
+        containerColor = Ui.SurfaceRaised,
+        labelColor = Ui.TextMuted,
+        selectedContainerColor = Ui.Accent,
+        selectedLabelColor = Ui.OnAccent,
+    )
     Column(
-        Modifier.fillMaxWidth().background(PANEL, RoundedCornerShape(12.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().panel().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        SectionLabel("Entità iniziali")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (n in ENTITY_OPTIONS) {
+                FilterChip(selected = entityCount == n, onClick = { onEntityCount(n) }, label = { Text("$n") }, colors = chipColors)
+            }
+        }
+        SectionLabel("Durata")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (s in DURATION_OPTIONS) {
+                FilterChip(
+                    selected = duration.toInt() == s,
+                    onClick = { onDuration(s.toFloat()) },
+                    label = { Text(formatClock(s.toFloat())) },
+                    colors = chipColors,
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Ombre", color = Ui.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Switch(
+                checked = shadows,
+                onCheckedChange = onShadows,
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = Ui.Accent,
+                    checkedThumbColor = Ui.OnAccent,
+                    uncheckedTrackColor = Ui.SurfaceRaised,
+                    uncheckedThumbColor = Ui.TextMuted,
+                    uncheckedBorderColor = Ui.Outline,
+                ),
+            )
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            NewMatchButtons(current, onRestart)
+        }
         Text(
             String.format(
                 Locale.ROOT, "%.1f fps · sim %.2f ms · cpu %.2f ms · %d entità · %d neutrali",
                 stats.fps, stats.simMs, stats.cpuFrameMs, stats.entities, stats.neutrals,
             ),
-            color = Color.White,
-            fontSize = 12.sp,
+            color = Ui.TextFaint,
+            fontSize = 11.sp,
+            style = TabularNumbers,
         )
-        Text("Entità iniziali", color = Color.White)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (n in ENTITY_OPTIONS) {
-                FilterChip(selected = entityCount == n, onClick = { onEntityCount(n) }, label = { Text("$n") })
-            }
-        }
-        Text("Durata", color = Color.White)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (s in DURATION_OPTIONS) {
-                FilterChip(selected = duration.toInt() == s, onClick = { onDuration(s.toFloat()) }, label = { Text(formatClock(s.toFloat())) })
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Ombre", color = Color.White, modifier = Modifier.padding(end = 8.dp))
-            Switch(checked = shadows, onCheckedChange = onShadows)
-        }
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            NewMatchButtons(onRestart)
-        }
     }
 }
 
@@ -351,49 +513,59 @@ private fun ResultOverlay(
     result: MatchResult,
     scores: List<PlayerScore>,
     records: List<HighScore>,
+    current: Difficulty,
     lastRecord: HighScore?,
     lastRecordPosition: Int,
     onRestart: (Difficulty) -> Unit,
 ) {
     val title = when {
         result.reason == EndReason.PLAYER_ELIMINATED -> "Sei stato eliminato"
-        0 in result.winners && result.winners.size > 1 -> "Pareggio al primo posto!"
-        0 in result.winners -> "Hai vinto!"
+        0 in result.winners && result.winners.size > 1 -> "Pareggio al primo posto"
+        0 in result.winners -> "Hai vinto"
         else -> "Ha vinto ${playerName(result.winners.first())}"
     }
     val subtitle = when (result.reason) {
         EndReason.TIMEOUT -> "Tempo scaduto"
-        EndReason.LAST_STANDING -> "Hai mangiato tutte le altre folle"
+        EndReason.LAST_STANDING -> "Hai assorbito tutte le altre folle"
         EndReason.PLAYER_ELIMINATED -> "La tua folla è stata assorbita"
     }
     Box(
-        // Il pannello intercetta i tocchi: il joystick sotto resta inattivo.
-        Modifier.fillMaxSize().background(Color(0xCC0D0618)).pointerInput(Unit) { detectDragGestures { _, _ -> } },
+        // Lo sfondo intercetta i tocchi: il joystick sotto resta inattivo.
+        Modifier.fillMaxSize().background(Ui.Scrim).pointerInput(Unit) { detectDragGestures { _, _ -> } },
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier.safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(title, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Color.White.copy(alpha = 0.8f))
-            val score = result.peakSizes[0]
-            Text(
-                if (lastRecordPosition >= 0) "Punteggio $score · nuovo record, ${lastRecordPosition + 1}° posto!" else "Punteggio $score",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, color = Ui.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = Ui.TextMuted, fontSize = 14.sp)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SectionLabel("Punteggio")
+                Text("${result.peakSizes[0]}", color = Ui.Accent, fontSize = 44.sp, fontWeight = FontWeight.Bold, style = TabularNumbers)
+                if (lastRecordPosition >= 0) {
+                    Text(
+                        "Nuovo record · ${lastRecordPosition + 1}° posto",
+                        color = Ui.Accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.border(1.dp, Ui.Accent.copy(alpha = 0.5f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
+                }
+            }
             val byPlayer = scores.associateBy { it.player }
             Column(
-                Modifier.background(PANEL, RoundedCornerShape(12.dp)).padding(12.dp),
+                Modifier.panel().padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 result.ranking.forEachIndexed { i, p ->
                     ScoreRow(i + 1, byPlayer[p] ?: PlayerScore(p, 0, false))
                 }
             }
-            NewMatchButtons(onRestart)
+            NewMatchButtons(current, onRestart)
             RecordsPanel(records, highlight = lastRecord?.takeIf { lastRecordPosition >= 0 })
         }
     }
