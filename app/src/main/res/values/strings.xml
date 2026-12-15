@@ -1,45 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Nome provvisorio: il nome definitivo è ancora da decidere. -->
-    <string name="app_name">NPC Control</string>
-
-    <string name="player_you">Tu</string>
-    <!-- Pool di nomi di fantasia per gli avversari: a ogni partita ne vengono estratti 7 a caso.
-         Massimo ~12 caratteri per stare nella classifica. -->
-    <string-array name="rival_names">
-        <item>Flamingo</item>
-        <item>Mojito</item>
-        <item>Coco Loco</item>
-        <item>Señor Mango</item>
-        <item>Neon Lola</item>
-        <item>Palmiro</item>
-        <item>Bahía</item>
-        <item>Disco Dex</item>
-        <item>Roller Rita</item>
-        <item>Turbo Kiki</item>
-        <item>Synth Sam</item>
-        <item>Jet Ski Joe</item>
-        <item>Miss Sunset</item>
-        <item>Big Papaya</item>
-        <item>Zia Pina</item>
-        <item>Nonno Gelato</item>
-        <item>Capitan Spritz</item>
-        <item>Baron Boogie</item>
-        <item>Madame Lagon</item>
-        <item>Monsieur Pop</item>
-        <item>Lulu Laser</item>
-        <item>Tio Caju</item>
-        <item>Samba Sol</item>
-        <item>Kai Wave</item>
-        <item>Hana Hula</item>
-        <item>Ollie Ocean</item>
-        <item>Pixel Pete</item>
-        <item>Fritz Funk</item>
-        <item>Olga Orbit</item>
-        <item>Mama Mambo</item>
-        <item>Vinnie Vinyl</item>
-        <item>Pina Colada</item>
-    </string-array>
+    <string name="app_name">Turf Control</string>
 
     <string name="difficulty_easy">Facile</string>
     <string name="difficulty_normal">Normale</string>

@@ -1,0 +1,73 @@
+package com.manedev.turfcontrol.render
+
+import kotlin.math.pow
+
+/** Colori del gioco in sRGB (0..255), convertiti in lineare per gli shader. */
+internal object Palette {
+
+    /** Indici della palette dei personaggi: 0 neutrali, 1..8 gang, 9 polizia, 10 corpo speciale. */
+    const val NEUTRAL_RGB = 0xF2F2F2
+    const val POLICE_BODY = 0x1D4ED8
+    const val POLICE_HEAD = 0x0F1E4D
+    const val SPECIAL_BODY = 0x1B2559
+    const val SPECIAL_HEAD = 0x0A0A12
+    const val PALETTE_SIZE = 11
+
+    const val POLICE_COLOR = 9
+    const val SPECIAL_COLOR = 10
+    const val MONEY_GREEN = 0x2FBF5B
+    const val LAMP_RED = 0xFF2D2D
+    const val LAMP_BLUE = 0x2D6BFF
+
+    /** Facciate Art Déco pastello. */
+    val buildings = intArrayOf(0xF7C6D9, 0xBDEBE3, 0xFFE3B3, 0xD9C8F5, 0xC8E6F7, 0xFAF3DD)
+
+    const val ASPHALT = 0x5A5566
+    const val SIDEWALK = 0xD8D2CC
+    const val SAND = 0xF1DDB0
+    const val OCEAN = 0x2BB5C9
+    const val SKY = 0xFFC9B0
+    const val SUN = 0xFFE9D6
+
+    // Oggetti di scena: tinte pastello smorzate, in armonia con gli edifici.
+    val carPaints = intArrayOf(0xE9C6C6, 0xBFDCD4, 0xF2E3C2, 0xB9CBE4, 0xF4F1EC, 0xE7B49A)
+    const val GLASS = 0x3A4A5C
+    const val TIRE = 0x2B2B2E
+    const val HEADLIGHT = 0xFFF4D6
+    const val TAILLIGHT = 0xC4545A
+    const val PALM_TRUNK = 0x9C7B5B
+    const val PALM_LEAF = 0x5E9C5A
+    const val PALM_LEAF_LIGHT = 0x76B06A
+    const val COCONUT = 0x6B4A2E
+    const val LOUNGER_FRAME = 0xF4F1EC
+    val loungerCushions = intArrayOf(0x8FC1D4, 0xE9B7C4, 0xF2D7A0)
+
+    fun linear(rgb: Int): FloatArray = floatArrayOf(
+        toLinear((rgb shr 16) and 0xFF),
+        toLinear((rgb shr 8) and 0xFF),
+        toLinear(rgb and 0xFF),
+    )
+
+    /** Palette lineari RGBA (corpo, testa) per i personaggi, con le gang della partita. */
+    fun teamPalettesLinearRgba(gangs: List<Gang>): Pair<FloatArray, FloatArray> {
+        val body = IntArray(PALETTE_SIZE) { NEUTRAL_RGB }
+        val head = IntArray(PALETTE_SIZE) { NEUTRAL_RGB }
+        gangs.take(8).forEachIndexed { p, g -> body[p + 1] = g.body; head[p + 1] = g.head }
+        body[POLICE_COLOR] = POLICE_BODY
+        head[POLICE_COLOR] = POLICE_HEAD
+        body[SPECIAL_COLOR] = SPECIAL_BODY
+        head[SPECIAL_COLOR] = SPECIAL_HEAD
+        fun rgba(colors: IntArray) = FloatArray(colors.size * 4).also { out ->
+            colors.forEachIndexed { i, c ->
+                val l = linear(c)
+                out[i * 4] = l[0]; out[i * 4 + 1] = l[1]; out[i * 4 + 2] = l[2]; out[i * 4 + 3] = 1f
+            }
+        }
+        return rgba(body) to rgba(head)
+    }
+
+    private fun toLinear(c: Int): Float {
+        val s = c / 255f
+        return if (s <= 0.04045f) s / 12.92f else ((s + 0.055f) / 1.055f).pow(2.4f)
+    }
+}

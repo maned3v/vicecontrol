@@ -1,0 +1,894 @@
+package com.manedev.turfcontrol
+
+import android.os.Bundle
+import android.view.SurfaceView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.height
+import com.manedev.turfcontrol.render.policeColorRgb
+import com.manedev.turfcontrol.render.specialColorRgb
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.manedev.turfcontrol.core.EndReason
+import com.manedev.turfcontrol.core.MatchResult
+import com.manedev.turfcontrol.render.FrameStats
+import com.manedev.turfcontrol.render.GameRenderer
+import com.manedev.turfcontrol.render.PlayerScore
+import com.manedev.turfcontrol.render.Gang
+import com.manedev.turfcontrol.render.Gangs
+import java.util.Locale
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.style.TextOverflow
+import com.manedev.turfcontrol.core.Difficulty
+import com.manedev.turfcontrol.core.HighScore
+import java.text.DateFormat
+import java.util.Date
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                GameScreen()
+            }
+        }
+    }
+}
+
+private val ENTITY_OPTIONS = intArrayOf(250, 500, 1000, 2000, 4000)
+private val DURATION_OPTIONS = intArrayOf(60, 180, 300, 600)
+private const val PREFS = "turfcontrol"
+private const val PREF_GANG = "gang"
+
+// --- Stile dell'interfaccia: superfici scure e sobrie, un solo accento tenue, niente gradienti.
+private object Ui {
+    val Surface = Color(0xEB1F1B26)       // pannelli
+    val SurfaceRaised = Color(0xF22A2533) // bottoni secondari
+    val HudSurface = Color(0x8C1F1B26)    // HUD in gioco: semitrasparente (55%)
+    val HudRaised = Color(0x8C2A2533)
+    // Accenti "tramonto" (palette originale corallo / pesca), usati con parsimonia.
+    val Coral = Color(0xFFF2877E)
+    val Peach = Color(0xFFF6B48A)
+    val Outline = Color(0x38F2877E)       // bordi sottili, corallo tenue
+    val Text = Color(0xFFF4EFEA)          // bianco caldo
+    val TextMuted = Color(0xB3F4EFEA)
+    val TextFaint = Color(0x73F4EFEA)
+    val Accent = Color(0xFF9FC3CF)        // azzurro polvere
+    val OnAccent = Color(0xFF15262C)
+    val AccentSoft = Color(0x2E9FC3CF)    // evidenziazioni
+    val Scrim = Color(0xF2121016)
+    val Shape = RoundedCornerShape(14.dp)
+    val ButtonShape = RoundedCornerShape(12.dp)
+
+    val Good = Color(0xFFA8CBA0)   // reputazione positiva (salvia)
+    val Bad = Color(0xFFE08A8A)    // reputazione negativa (rosso tenue)
+    val Easy = Color(0xFFA8CBA0)   // salvia
+    val Normal = Color(0xFF9FC3CF) // azzurro polvere
+    val Hard = Color(0xFFE3A3B8)   // rosa antico
+}
+
+/** Cifre a larghezza fissa: timer e punteggi non "ballano" quando cambiano. */
+private val TabularNumbers = TextStyle(fontFeatureSettings = "tnum")
+
+private fun Modifier.panel(): Modifier =
+    this.background(Ui.Surface, Ui.Shape).border(1.dp, Ui.Outline, Ui.Shape)
+
+/** Variante semitrasparente per l'HUD sopra la scena di gioco. */
+private fun Modifier.hudPanel(): Modifier =
+    this.background(Ui.HudSurface, Ui.Shape).border(1.dp, Ui.Outline, Ui.Shape)
+
+private fun difficultyColor(d: Difficulty) = when (d) {
+    Difficulty.EASY -> Ui.Easy
+    Difficulty.NORMAL -> Ui.Normal
+    Difficulty.HARD -> Ui.Hard
+}
+
+/** Etichetta piccola in maiuscolo con spaziatura, per intestazioni di sezione. */
+@Composable
+private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(Locale.getDefault()),
+        color = Ui.Peach.copy(alpha = 0.8f),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.2.sp,
+        modifier = modifier,
+    )
+}
+
+/** Gang della partita corrente: indice = giocatore (0 = giocatore umano). */
+private val LocalGangs = staticCompositionLocalOf { Gangs.forMatch(0, 8) }
+
+@Composable
+private fun playerName(p: Int): String = LocalGangs.current.getOrNull(p)?.name ?: "#$p"
+
+private fun rgb(c: Int) = Color(0xFF000000.toInt() or c)
+
+/** Pallino a due colori: corpo pieno, bordo del colore della testa. */
+@Composable
+private fun GangDot(gang: Gang?, alpha: Float = 1f, size: androidx.compose.ui.unit.Dp = 10.dp) {
+    if (gang == null) return
+    Box(
+        Modifier
+            .size(size)
+            .background(rgb(gang.body).copy(alpha = alpha), CircleShape)
+            .border(2.dp, rgb(gang.head).copy(alpha = alpha), CircleShape),
+    )
+}
+private val PoliceColor = Color(0xFF000000.toInt() or policeColorRgb())
+private val SpecialColor = Color(0xFF000000.toInt() or specialColorRgb())
+
+/** Reputazione con segno ("+12", "−5", "0"). */
+private fun formatReputation(r: Float): String {
+    val v = kotlin.math.round(r).toInt()
+    return when {
+        v > 0 -> "+$v"
+        v < 0 -> "\u2212${-v}"
+        else -> "0"
+    }
+}
+
+private fun reputationColor(r: Float) = when {
+    r > 0.5f -> Ui.Good
+    r < -0.5f -> Ui.Bad
+    else -> Ui.TextFaint
+}
+
+@Composable
+private fun difficultyLabel(d: Difficulty): String = stringResource(
+    when (d) {
+        Difficulty.EASY -> R.string.difficulty_easy
+        Difficulty.NORMAL -> R.string.difficulty_normal
+        Difficulty.HARD -> R.string.difficulty_hard
+    },
+)
+
+/**
+ * Bottone dell'interfaccia. Secondario: superficie scura con bordo sottile.
+ * Primario: pieno nel colore d'accento. Attivo (pannello aperto): bordo e testo d'accento.
+ */
+@Composable
+private fun UiButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    active: Boolean = false,
+    translucent: Boolean = false,
+    small: Boolean = false,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = if (small) 32.dp else 40.dp),
+        shape = Ui.ButtonShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = when {
+                primary -> Ui.Accent
+                translucent -> Ui.HudRaised
+                else -> Ui.SurfaceRaised
+            },
+            contentColor = when {
+                primary -> Ui.OnAccent
+                active -> Ui.Accent
+                else -> Ui.Text
+            },
+        ),
+        border = if (primary) null else BorderStroke(1.dp, if (active) Ui.Accent else Ui.Outline),
+        contentPadding = if (small) PaddingValues(horizontal = 10.dp, vertical = 4.dp) else PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(text, fontWeight = FontWeight.SemiBold, fontSize = if (small) 12.sp else 14.sp)
+    }
+}
+
+@Composable
+private fun GameScreen() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val prefs = remember { context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE) }
+    val store = remember { HighScoreStore(context.applicationContext) }
+    var stats by remember { mutableStateOf(FrameStats()) }
+    var entityCount by remember { mutableIntStateOf(1000) }
+    var duration by remember { mutableFloatStateOf(300f) }
+    var difficulty by remember { mutableStateOf(Difficulty.NORMAL) }
+    var playerGang by remember { mutableIntStateOf(prefs.getInt(PREF_GANG, 0)) }
+    var gangs by remember { mutableStateOf(Gangs.forMatch(playerGang, 8)) }
+    // Al primo avvio si sceglie la gang; poi il selettore si apre da "Cambia gang".
+    var showGangPicker by remember { mutableStateOf(!prefs.contains(PREF_GANG)) }
+    var shadows by remember { mutableStateOf(true) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showRecords by remember { mutableStateOf(false) }
+    var records by remember { mutableStateOf(store.load().entries) }
+    var lastRecord by remember { mutableStateOf<HighScore?>(null) }
+    var lastRecordPosition by remember { mutableIntStateOf(-1) }
+    val renderer = remember { GameRenderer(context.applicationContext) { stats = it } }
+
+    fun restart(d: Difficulty, closePicker: Boolean = true) {
+        difficulty = d
+        gangs = Gangs.forMatch(playerGang, 8)
+        renderer.newMatch(entityCount, duration, d, gangs)
+        stats = stats.copy(result = null)
+        showSettings = false
+        showRecords = false
+        if (closePicker) showGangPicker = false
+    }
+
+    // Prima partita: allinea le gang del renderer con quelle mostrate nell'interfaccia,
+    // lasciando aperto il selettore se è il primo avvio.
+    LaunchedEffect(Unit) { restart(difficulty, closePicker = false) }
+
+    // Registra il punteggio una sola volta, quando arriva il risultato della partita.
+    val result = stats.result
+    LaunchedEffect(result) {
+        if (result == null) return@LaunchedEffect
+        // La schermata finale sostituisce i pannelli aperti, che altrimenti si vedrebbero sotto.
+        showSettings = false
+        showRecords = false
+        val entry = HighScore(
+            score = result.peakSizes[0],
+            difficulty = difficulty,
+            won = 0 in result.winners,
+            timestampMillis = System.currentTimeMillis(),
+        )
+        val (table, position) = store.add(entry)
+        records = table.entries
+        lastRecord = entry
+        lastRecordPosition = position
+    }
+
+    DisposableEffect(lifecycleOwner, renderer) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> renderer.resume()
+                Lifecycle.Event.ON_PAUSE -> renderer.pause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            renderer.destroy()
+        }
+    }
+
+    CompositionLocalProvider(LocalGangs provides gangs) {
+        Box(Modifier.fillMaxSize()) {
+            AndroidView(
+                factory = { ctx -> SurfaceView(ctx).also(renderer::attach) },
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            Joystick(onInput = renderer::setInput)
+
+            Column(
+                Modifier.safeDrawingPadding().padding(12.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Leaderboard(stats.scores, stats.policeAgents, stats.policeRetreating, stats.specialAgents)
+                    Spacer(Modifier.weight(1f))
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Column(
+                            Modifier.width(92.dp).hudPanel().padding(vertical = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                formatClock(stats.remainingSeconds),
+                                color = Ui.Text,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = TabularNumbers,
+                            )
+                            Text(
+                                difficultyLabel(difficulty).uppercase(Locale.getDefault()),
+                                color = difficultyColor(difficulty),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp,
+                            )
+                        }
+                        if (stats.graceRemaining > 0f && result == null) {
+                            Text(
+                                "POLIZIA TRA " + formatClock(stats.graceRemaining),
+                                color = Ui.Peach,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp,
+                                style = TabularNumbers,
+                                modifier = Modifier.hudPanel().padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        val hudButton = Modifier.width(92.dp)
+                        UiButton("Reset", onClick = { restart(difficulty) }, modifier = hudButton, translucent = true, small = true)
+                        UiButton(
+                            if (showSettings) "Chiudi" else "Opzioni",
+                            onClick = { showSettings = !showSettings; showRecords = false },
+                            modifier = hudButton, active = showSettings, translucent = true, small = true,
+                        )
+                        UiButton(
+                            if (showRecords) "Chiudi" else "Record",
+                            onClick = { showRecords = !showRecords; showSettings = false },
+                            modifier = hudButton, active = showRecords, translucent = true, small = true,
+                        )
+                        if (result == null && stats.specialTarget == 0) {
+                            PoliceWarning("Speciale alle calcagna", SpecialColor)
+                        } else if (result == null && stats.policeTarget == 0) {
+                            PoliceWarning("Polizia alle calcagna", PoliceColor)
+                        }
+                    }
+                }
+
+                if (showSettings) {
+                    SettingsPanel(
+                        stats = stats,
+                        entityCount = entityCount,
+                        duration = duration,
+                        shadows = shadows,
+                        current = difficulty,
+                        onEntityCount = { entityCount = it },
+                        onDuration = { duration = it },
+                        onShadows = { shadows = it; renderer.setShadowsEnabled(it) },
+                        onRestart = ::restart,
+                        onChangeGang = { showGangPicker = true; showSettings = false },
+                    )
+                }
+                if (showRecords) {
+                    RecordsPanel(records, highlight = null)
+                }
+            }
+
+            // Classifica del denaro in basso a sinistra: lontana dalla folla inquadrata al centro.
+            if (result == null && !showSettings && !showRecords) {
+                Box(Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(start = 12.dp, bottom = 16.dp)) {
+                    MoneyBoard(stats.scores, stats.lootRemaining)
+                }
+            }
+
+            result?.let {
+                ResultOverlay(
+                    result = it,
+                    scores = stats.scores,
+                    records = records,
+                    current = difficulty,
+                    lastRecord = lastRecord,
+                    lastRecordPosition = lastRecordPosition,
+                    onRestart = ::restart,
+                    onChangeGang = { showGangPicker = true },
+                )
+            }
+
+            if (showGangPicker) {
+                GangPicker(
+                    selected = playerGang,
+                    current = difficulty,
+                    onSelect = { playerGang = it },
+                    onStart = { d ->
+                        prefs.edit().putInt(PREF_GANG, playerGang).apply()
+                        restart(d)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Selettore della gang del giocatore, con avvio della partita al livello scelto. */
+@Composable
+private fun GangPicker(selected: Int, current: Difficulty, onSelect: (Int) -> Unit, onStart: (Difficulty) -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Ui.Scrim).pointerInput(Unit) { detectDragGestures { _, _ -> } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Titolo in due toni piatti (niente gradiente): "TURF" corallo, "CONTROL" pesca.
+            val words = stringResource(R.string.app_name).uppercase(Locale.getDefault()).split(' ', limit = 2)
+            Row {
+                Text(words[0], color = Ui.Coral, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                if (words.size > 1) {
+                    Text(" " + words[1], color = Ui.Peach, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                }
+            }
+            SectionLabel("Scegli la tua gang")
+            Column(Modifier.fillMaxWidth().panel().padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (g in Gangs.all) {
+                    val isSelected = g.id == selected
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(if (isSelected) Ui.AccentSoft else Color.Transparent, RoundedCornerShape(10.dp))
+                            .border(1.dp, if (isSelected) Ui.Accent else Color.Transparent, RoundedCornerShape(10.dp))
+                            .pointerInput(g.id) { detectTapGestures { onSelect(g.id) } }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GangDot(g, size = 16.dp)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(g.name, color = if (isSelected) Ui.Accent else Ui.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(g.description, color = Ui.TextMuted, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+            NewMatchButtons(current, onStart)
+        }
+    }
+}
+
+@Composable
+private fun Leaderboard(scores: List<PlayerScore>, policeAgents: Int, policeRetreating: Boolean, specialAgents: Int) {
+    // In gioco: le prime 5 gang più la tua, se è più in basso.
+    val shown = scores.take(5).toMutableList()
+    val meIndex = scores.indexOfFirst { it.player == 0 }
+    if (meIndex >= 5) shown += scores[meIndex]
+    Column(
+        Modifier.hudPanel().padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        shown.forEach { s -> ScoreRow(scores.indexOf(s) + 1, s, compact = true) }
+        if (policeAgents > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                Spacer(Modifier.width(14.dp))
+                Box(Modifier.size(7.dp).background(PoliceColor, CircleShape))
+                Text(
+                    if (policeRetreating) "Polizia · ritirata" else "Polizia",
+                    color = Ui.TextFaint,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 6.dp).width(84.dp),
+                )
+                Text("$policeAgents", color = Ui.TextFaint, fontSize = 11.sp, style = TabularNumbers)
+            }
+        }
+        if (specialAgents > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(14.dp))
+                Box(Modifier.size(7.dp).background(SpecialColor, CircleShape).border(1.dp, Ui.TextFaint, CircleShape))
+                Text(
+                    "Corpo speciale",
+                    color = Ui.TextMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(start = 6.dp).width(84.dp),
+                )
+                Text("$specialAgents", color = Ui.TextMuted, fontSize = 11.sp, style = TabularNumbers)
+            }
+        }
+    }
+}
+
+/** Denaro in forma compatta: $850, $125K, $1M. */
+private fun formatCashShort(v: Int): String = when {
+    v >= 1_000_000 -> "$" + String.format(Locale.ROOT, "%.2f", v / 1_000_000f).trimEnd('0').trimEnd('.') + "M"
+    v >= 1_000 -> "$" + (v / 1_000) + "K"
+    else -> "$$v"
+}
+
+/** Denaro per esteso, con separatori delle migliaia della lingua del telefono. */
+private fun formatCash(v: Int): String = "$" + java.text.NumberFormat.getIntegerInstance().format(v)
+
+private val MoneyGreen = Color(0xFF6FCF8E)
+
+/**
+ * Classifica parallela del denaro: le prime 3 gang, più la tua se non è tra queste,
+ * con il denaro ancora a terra e l'obiettivo dei 2/3 per vincere.
+ */
+@Composable
+private fun MoneyBoard(scores: List<PlayerScore>, lootRemaining: Int) {
+    if (scores.isEmpty()) return
+    val byCash = scores.sortedByDescending { it.cash }
+    val shown = byCash.take(3).toMutableList()
+    val me = byCash.firstOrNull { it.player == 0 }
+    if (me != null && me !in shown) shown += me
+    Column(
+        Modifier.hudPanel().padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        shown.forEach { s ->
+            val rank = byCash.indexOf(s) + 1
+            val isMe = s.player == 0
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("$rank", color = Ui.TextFaint, fontSize = 11.sp, style = TabularNumbers, modifier = Modifier.width(14.dp))
+                GangDot(LocalGangs.current.getOrNull(s.player), alpha = if (s.alive) 1f else 0.35f, size = 8.dp)
+                Text(
+                    playerName(s.player),
+                    color = if (isMe) Ui.Accent else Ui.TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = if (isMe) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 6.dp).width(84.dp),
+                )
+                Text(
+                    formatCashShort(s.cash),
+                    color = MoneyGreen,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TabularNumbers,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(44.dp),
+                )
+            }
+        }
+        Text(
+            "A terra ${formatCashShort(lootRemaining)} · vinci a $667K",
+            color = Ui.TextFaint,
+            fontSize = 10.sp,
+        )
+    }
+}
+
+
+/** Avviso discreto quando la polizia insegue il giocatore. */
+@Composable
+private fun PoliceWarning(text: String, color: Color) {
+    Row(
+        Modifier.width(92.dp).hudPanel().border(1.dp, color, Ui.Shape).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(color, CircleShape))
+        Text(
+            text,
+            color = Ui.Text,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun ScoreRow(rank: Int, s: PlayerScore, compact: Boolean = false) {
+    val me = s.player == 0
+    val font = if (compact) 11.sp else 13.sp
+    val base = when {
+        !s.alive -> Ui.TextFaint
+        me -> Ui.Text
+        else -> Ui.TextMuted
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("$rank", color = Ui.TextFaint, modifier = Modifier.width(if (compact) 14.dp else 18.dp), fontSize = font, style = TabularNumbers)
+        GangDot(LocalGangs.current.getOrNull(s.player), alpha = if (s.alive) 1f else 0.35f, size = if (compact) 8.dp else 10.dp)
+        Text(
+            playerName(s.player),
+            color = if (me && s.alive) Ui.Accent else base,
+            fontSize = font,
+            fontWeight = if (me) FontWeight.Bold else FontWeight.Normal,
+            textDecoration = if (s.alive) null else TextDecoration.LineThrough,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = if (compact) 6.dp else 8.dp).width(if (compact) 84.dp else 112.dp),
+        )
+        Text(
+            "${s.size}",
+            color = base,
+            fontSize = font,
+            fontWeight = if (me) FontWeight.Bold else FontWeight.Medium,
+            style = TabularNumbers,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(if (compact) 26.dp else 36.dp),
+        )
+        Text(
+            formatReputation(s.reputation),
+            color = if (s.alive) reputationColor(s.reputation) else Ui.TextFaint,
+            fontSize = if (compact) 10.sp else 12.sp,
+            style = TabularNumbers,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(if (compact) 28.dp else 34.dp),
+        )
+    }
+}
+
+/** Tre bottoni per una nuova partita; il livello in corso è l'azione primaria. */
+@Composable
+private fun NewMatchButtons(current: Difficulty, onRestart: (Difficulty) -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel("Nuova partita")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (d in Difficulty.entries) {
+                UiButton(difficultyLabel(d), onClick = { onRestart(d) }, primary = d == current)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordsPanel(records: List<HighScore>, highlight: HighScore?) {
+    val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    Column(
+        Modifier.fillMaxWidth().panel().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("I tuoi record", color = Ui.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        if (records.isEmpty()) {
+            Text("Nessuna partita ancora conclusa.", color = Ui.TextMuted, fontSize = 13.sp)
+            return@Column
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
+            SectionLabel("#", Modifier.width(22.dp))
+            SectionLabel("Punti", Modifier.width(52.dp))
+            SectionLabel("Livello", Modifier.width(74.dp))
+            SectionLabel("Esito", Modifier.width(52.dp))
+            SectionLabel("Data")
+        }
+        records.forEachIndexed { i, r ->
+            val rowModifier = if (r == highlight) Modifier.background(Ui.AccentSoft, RoundedCornerShape(8.dp)) else Modifier
+            Row(
+                rowModifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${i + 1}", color = Ui.TextFaint, fontSize = 13.sp, style = TabularNumbers, modifier = Modifier.width(22.dp))
+                Text("${r.score}", color = Ui.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold, style = TabularNumbers, modifier = Modifier.width(52.dp))
+                Text(difficultyLabel(r.difficulty), color = difficultyColor(r.difficulty), fontSize = 13.sp, modifier = Modifier.width(74.dp))
+                Text(if (r.won) "Vinta" else "—", color = if (r.won) Ui.Text else Ui.TextFaint, fontSize = 13.sp, modifier = Modifier.width(52.dp))
+                Text(dateFormat.format(Date(r.timestampMillis)), color = Ui.TextMuted, fontSize = 12.sp, style = TabularNumbers)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPanel(
+    stats: FrameStats,
+    entityCount: Int,
+    duration: Float,
+    shadows: Boolean,
+    current: Difficulty,
+    onEntityCount: (Int) -> Unit,
+    onDuration: (Float) -> Unit,
+    onShadows: (Boolean) -> Unit,
+    onRestart: (Difficulty) -> Unit,
+    onChangeGang: () -> Unit,
+) {
+    val chipColors = FilterChipDefaults.filterChipColors(
+        containerColor = Ui.SurfaceRaised,
+        labelColor = Ui.TextMuted,
+        selectedContainerColor = Ui.Accent,
+        selectedLabelColor = Ui.OnAccent,
+    )
+    Column(
+        Modifier.fillMaxWidth().panel().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SectionLabel("Entità iniziali")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (n in ENTITY_OPTIONS) {
+                FilterChip(selected = entityCount == n, onClick = { onEntityCount(n) }, label = { Text("$n") }, colors = chipColors)
+            }
+        }
+        SectionLabel("Durata")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (s in DURATION_OPTIONS) {
+                FilterChip(
+                    selected = duration.toInt() == s,
+                    onClick = { onDuration(s.toFloat()) },
+                    label = { Text(formatClock(s.toFloat())) },
+                    colors = chipColors,
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Ombre", color = Ui.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Switch(
+                checked = shadows,
+                onCheckedChange = onShadows,
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = Ui.Accent,
+                    checkedThumbColor = Ui.OnAccent,
+                    uncheckedTrackColor = Ui.SurfaceRaised,
+                    uncheckedThumbColor = Ui.TextMuted,
+                    uncheckedBorderColor = Ui.Outline,
+                ),
+            )
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            NewMatchButtons(current, onRestart)
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            UiButton("Cambia gang", onClick = onChangeGang)
+        }
+        Text(
+            String.format(
+                Locale.ROOT, "%.1f fps · sim %.2f ms · cpu %.2f ms · %d entità · %d neutrali",
+                stats.fps, stats.simMs, stats.cpuFrameMs, stats.entities, stats.neutrals,
+            ),
+            color = Ui.TextFaint,
+            fontSize = 11.sp,
+            style = TabularNumbers,
+        )
+    }
+}
+
+@Composable
+private fun ResultOverlay(
+    result: MatchResult,
+    scores: List<PlayerScore>,
+    records: List<HighScore>,
+    current: Difficulty,
+    lastRecord: HighScore?,
+    lastRecordPosition: Int,
+    onRestart: (Difficulty) -> Unit,
+    onChangeGang: () -> Unit,
+) {
+    val title = when {
+        result.reason == EndReason.PLAYER_ELIMINATED -> "Sei stato eliminato"
+        0 in result.winners && result.winners.size > 1 -> "Pareggio al primo posto"
+        0 in result.winners -> "Hai vinto"
+        else -> "Ha vinto ${playerName(result.winners.first())}"
+    }
+    val subtitle = when (result.reason) {
+        EndReason.TIMEOUT -> "Tempo scaduto"
+        EndReason.LAST_STANDING -> "Hai assorbito tutte le altre folle"
+        EndReason.PLAYER_ELIMINATED -> "La tua folla è stata assorbita"
+        EndReason.MONEY_MAJORITY ->
+            if (0 in result.winners) "Hai raccolto i 2/3 del denaro" else "Ha raccolto i 2/3 del denaro"
+    }
+    Box(
+        // Lo sfondo intercetta i tocchi: il joystick sotto resta inattivo.
+        Modifier.fillMaxSize().background(Ui.Scrim).pointerInput(Unit) { detectDragGestures { _, _ -> } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, color = Ui.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = Ui.TextMuted, fontSize = 14.sp)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SectionLabel("Punteggio")
+                Text("${result.peakSizes[0]}", color = Ui.Accent, fontSize = 44.sp, fontWeight = FontWeight.Bold, style = TabularNumbers)
+                if (lastRecordPosition >= 0) {
+                    Text(
+                        "Nuovo record · ${lastRecordPosition + 1}° posto",
+                        color = Ui.Accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.border(1.dp, Ui.Accent.copy(alpha = 0.5f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            val byPlayer = scores.associateBy { it.player }
+            Column(
+                Modifier.panel().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                result.ranking.forEachIndexed { i, p ->
+                    ScoreRow(i + 1, byPlayer[p] ?: PlayerScore(p, 0, false))
+                }
+            }
+            Column(
+                Modifier.panel().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                SectionLabel("Denaro")
+                val cash = result.cash
+                cash.indices.sortedByDescending { cash[it] }.forEachIndexed { i, p ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${i + 1}", color = Ui.TextFaint, fontSize = 13.sp, style = TabularNumbers, modifier = Modifier.width(18.dp))
+                        GangDot(LocalGangs.current.getOrNull(p))
+                        Text(
+                            playerName(p),
+                            color = if (p == 0) Ui.Accent else Ui.TextMuted,
+                            fontSize = 13.sp,
+                            fontWeight = if (p == 0) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.padding(start = 8.dp).width(140.dp),
+                        )
+                        Text(formatCash(cash[p]), color = MoneyGreen, fontSize = 13.sp, style = TabularNumbers)
+                    }
+                }
+            }
+            NewMatchButtons(current, onRestart)
+            UiButton("Cambia gang", onClick = onChangeGang)
+            RecordsPanel(records, highlight = lastRecord?.takeIf { lastRecordPosition >= 0 })
+        }
+    }
+}
+
+private fun formatClock(seconds: Float): String {
+    val s = kotlin.math.ceil(seconds).toInt().coerceAtLeast(0)
+    return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60)
+}
+
+/**
+ * Joystick "ovunque": il punto in cui il dito tocca diventa il centro, la distanza dal
+ * centro (fino al raggio) dà intensità e direzione. Schermo destra = +X, schermo giù = +Z.
+ */
+@Composable
+private fun Joystick(onInput: (Float, Float) -> Unit) {
+    val radiusPx = with(LocalDensity.current) { 64.dp.toPx() }
+    var origin by remember { mutableStateOf<Offset?>(null) }
+    var knob by remember { mutableStateOf(Offset.Zero) }
+
+    Canvas(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { origin = it; knob = it },
+                    onDragEnd = { origin = null; onInput(0f, 0f) },
+                    onDragCancel = { origin = null; onInput(0f, 0f) },
+                    onDrag = { change, _ ->
+                        val o = origin ?: return@detectDragGestures
+                        var d = change.position - o
+                        if (d.getDistance() > radiusPx) d = d * (radiusPx / d.getDistance())
+                        knob = o + d
+                        onInput(d.x / radiusPx, d.y / radiusPx)
+                    },
+                )
+            },
+    ) {
+        val o = origin ?: return@Canvas
+        drawCircle(Color.White.copy(alpha = 0.35f), radius = radiusPx, center = o, style = Stroke(width = 4f))
+        drawCircle(Color.White.copy(alpha = 0.6f), radius = radiusPx * 0.35f, center = knob)
+    }
+}

@@ -1,0 +1,19 @@
+// Luci del lampeggiante della polizia: colore pieno, non influenzato dall'illuminazione.
+material {
+    name : lamp,
+    shadingModel : unlit,
+    parameters : [
+        {
+            type : float3,
+            name : color
+        }
+    ],
+    culling : back
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(materialParams.color, 1.0);
+    }
+}

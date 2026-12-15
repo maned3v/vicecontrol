@@ -6,13 +6,13 @@ plugins {
 }
 
 android {
-    namespace = "com.manedev.npccontrol"
+    namespace = "com.manedev.turfcontrol"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "com.manedev.npccontrol"
+        applicationId = "com.manedev.turfcontrol"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

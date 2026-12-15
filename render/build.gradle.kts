@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.manedev.npccontrol.render"
+    namespace = "com.manedev.turfcontrol.render"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }

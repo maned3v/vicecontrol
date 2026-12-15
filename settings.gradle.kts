@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "npccontrol"
+rootProject.name = "turfcontrol"
 
 include(":core", ":render", ":app")

@@ -1,6 +1,7 @@
 // Personaggi della folla, disegnati con un solo renderable a istanze manuali.
 // Per ogni istanza il vertex shader legge da instanceData un texel RGBA32F:
 //   x = posizione X, y = posizione Z, z = heading (radianti), w = indice colore nella palette.
+// Ogni squadra ha due colori: palette (corpo) e paletteHead (testa, sopra 0.74 m).
 material {
     name : character,
     shadingModel : lit,
@@ -14,8 +15,12 @@ material {
             filterable : false
         },
         {
-            type : float4[10],
+            type : float4[11],
             name : palette
+        },
+        {
+            type : float4[11],
+            name : paletteHead
         },
         {
             type : int,
@@ -49,12 +54,17 @@ vertex {
         // worldPosition è già relativo alla camera e include la trasformazione (identità)
         // del renderable: aggiungiamo solo lo spostamento dell'istanza.
         material.worldPosition.xyz += rotated - local + vec3(d.x, bob, d.y);
+        // Entità distrutte (indice colore negativo): spostate sotto il terreno, quindi invisibili
+        // anche nella mappa delle ombre.
+        if (d.w < -0.5) {
+            material.worldPosition.y -= 1000.0;
+        }
 
         highp vec3 n = material.worldNormal;
         material.worldNormal = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
 
-        int colorIndex = clamp(int(d.w + 0.5), 0, 9);
-        material.teamColor = materialParams.palette[colorIndex];
+        int colorIndex = clamp(int(d.w + 0.5), 0, 10);
+        material.teamColor = local.y > 0.74 ? materialParams.paletteHead[colorIndex] : materialParams.palette[colorIndex];
     }
 }
 

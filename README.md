@@ -1,11 +1,14 @@
-# NPC Control (nome provvisorio)
+# Turf Control
 
-Gioco Android nativo a folle: ogni giocatore cattura per contatto gli NPC bianchi e la folla
-più grande ruba membri a quelle più piccole. Ambientazione: una città costiera ispirata a
-Miami (Art Déco pastello, spiaggia, neon), senza riferimenti a giochi esistenti.
+Gioco Android nativo a folle: ogni giocatore guida una gang che cattura per contatto gli NPC
+bianchi; la gang più numerosa ruba membri a quelle più piccole. Ambientazione: una città
+costiera ispirata a Miami (Art Déco pastello, spiaggia, neon), senza riferimenti a giochi
+esistenti.
 
-Stato attuale: **spike tecnico** — un renderer Filament con fino a 4096 personaggi
-instanziati, ombre e simulazione delle folle, per misurare le prestazioni sui dispositivi.
+Stato attuale: **prototipo giocabile** — 10 gang (8 per partita), tre livelli di difficoltà,
+reputazione, polizia e corpo speciale, bottino da 1 milione di dollari, due modi di vincere
+(folla più numerosa o 667.000 $), classifica personale dei record. Renderer Filament con
+personaggi instanziati, ombre e oggetti di scena.
 
 ## Moduli
 
@@ -46,5 +49,5 @@ messaggio e stack trace completo; i crash non gestiti vengono registrati come `F
 Da un dispositivo di debug:
 
 ```bash
-adb exec-out run-as com.manedev.npccontrol cat files/logs/app.log
+adb exec-out run-as com.manedev.turfcontrol cat files/logs/app.log
 ```
