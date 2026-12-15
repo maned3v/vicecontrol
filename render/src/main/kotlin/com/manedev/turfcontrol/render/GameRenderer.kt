@@ -96,6 +96,8 @@ class GameRenderer(
         private const val TAG = "GameRenderer"
         const val MAX_ENTITIES = 4096
         private const val MAX_LOOT_MARKERS = 32
+        private const val SIREN_LIGHT_INTENSITY = 250_000f
+        private const val SIREN_LIGHT_FALLOFF = 10f
         private val HIDDEN = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, -100f, 0f, 1f)
         private const val DATA_WIDTH = 64
         private const val DATA_HEIGHT = MAX_ENTITIES / DATA_WIDTH
@@ -521,10 +523,14 @@ class GameRenderer(
     private inner class SirenRig {
         private val red = EntityManager.get().create()
         private val blue = EntityManager.get().create()
+        private val beam = EntityManager.get().create()
         private val light = EntityManager.get().create()
 
+        /** Materiale del fascio: cambia colore insieme alla luce accesa. */
+        private val beamMaterial: MaterialInstance = lampMaterial.createInstance()
+
         init {
-            for ((e, mi) in listOf(red to lampRed, blue to lampBlue)) {
+            for ((e, mi) in listOf(red to lampRed, blue to lampBlue, beam to beamMaterial)) {
                 RenderableManager.Builder(1)
                     .boundingBox(boxMesh.bounds)
                     .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, boxMesh.vertexBuffer, boxMesh.indexBuffer, 0, boxMesh.indexCount)
@@ -538,14 +544,17 @@ class GameRenderer(
             LightManager.Builder(LightManager.Type.POINT)
                 .color(1f, 0.1f, 0.1f)
                 .intensity(0f)
-                .falloff(7f)
+                .falloff(SIREN_LIGHT_FALLOFF)
                 .position(0f, -100f, 0f)
                 .castShadows(false)
                 .build(engine, light)
             scene.addEntity(light)
         }
 
-        /** Posiziona il lampeggiante sull'entità [leader]; -1 lo nasconde. */
+        /**
+         * Posiziona il lampeggiante sull'entità [leader]; -1 lo nasconde. Barra luminosa sulla
+         * testa (rossa e blu) più un fascio verticale ben visibile dalla camera alta.
+         */
         fun update(leader: Int, redOn: Boolean) {
             val w = world
             val tm = engine.transformManager
@@ -553,40 +562,42 @@ class GameRenderer(
             val li = lm.getInstance(light)
             if (leader < 0) {
                 lm.setIntensity(li, 0f)
-                tm.setTransform(tm.getInstance(red), HIDDEN)
-                tm.setTransform(tm.getInstance(blue), HIDDEN)
+                for (e in intArrayOf(red, blue, beam)) tm.setTransform(tm.getInstance(e), HIDDEN)
                 return
             }
             val x = w.posX[leader]
             val z = w.posZ[leader]
             val c = kotlin.math.cos(w.heading[leader])
             val s = kotlin.math.sin(w.heading[leader])
-            val headTop = 1.1f
-            fun place(e: Int, side: Float) {
+            fun place(e: Int, side: Float, y: Float, sx: Float, sy: Float, sz: Float) {
                 // asse X locale = destra del personaggio (c, 0, -s), Z locale = avanti (s, 0, c)
                 val px = x + c * side
                 val pz = z - s * side
-                val sx = 0.14f; val sy = 0.09f; val sz = 0.12f
                 tm.setTransform(
                     tm.getInstance(e),
-                    floatArrayOf(c * sx, 0f, -s * sx, 0f, 0f, sy, 0f, 0f, s * sz, 0f, c * sz, 0f, px, headTop, pz, 1f),
+                    floatArrayOf(c * sx, 0f, -s * sx, 0f, 0f, sy, 0f, 0f, s * sz, 0f, c * sz, 0f, px, y, pz, 1f),
                 )
             }
-            place(red, -0.08f)
-            place(blue, 0.08f)
+            val headTop = 1.06f
+            place(red, -0.14f, headTop, 0.26f, 0.16f, 0.24f)
+            place(blue, 0.14f, headTop, 0.26f, 0.16f, 0.24f)
+            place(beam, 0f, headTop + 0.3f, 0.12f, 2.6f, 0.12f)
+
             val lc = Palette.linear(if (redOn) Palette.LAMP_RED else Palette.LAMP_BLUE)
+            beamMaterial.setParameter("color", lc[0] * 3f, lc[1] * 3f, lc[2] * 3f)
             lm.setColor(li, lc[0], lc[1], lc[2])
-            lm.setIntensity(li, 60_000f)
-            lm.setPosition(li, x, 1.6f, z)
+            lm.setIntensity(li, SIREN_LIGHT_INTENSITY)
+            lm.setPosition(li, x, 2.5f, z)
         }
 
         fun destroy() {
             val rm = engine.renderableManager
             val tm = engine.transformManager
-            for (e in intArrayOf(red, blue)) { scene.remove(e); rm.destroy(e); tm.destroy(e); engine.destroyEntity(e) }
+            for (e in intArrayOf(red, blue, beam)) { scene.remove(e); rm.destroy(e); tm.destroy(e); engine.destroyEntity(e) }
             scene.remove(light)
             engine.lightManager.destroy(light)
             engine.destroyEntity(light)
+            engine.destroyMaterialInstance(beamMaterial)
         }
     }
 

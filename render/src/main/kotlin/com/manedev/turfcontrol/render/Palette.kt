@@ -8,7 +8,7 @@ internal object Palette {
     /** Indici della palette dei personaggi: 0 neutrali, 1..8 gang, 9 polizia, 10 corpo speciale. */
     const val NEUTRAL_RGB = 0xF2F2F2
     const val POLICE_BODY = 0x1D4ED8
-    const val POLICE_HEAD = 0x0F1E4D
+    const val POLICE_HEAD = 0x93C5FD // testa azzurra: divisa riconoscibile, nessuna gang la usa
     const val SPECIAL_BODY = 0x1B2559
     const val SPECIAL_HEAD = 0x0A0A12
     const val PALETTE_SIZE = 11
