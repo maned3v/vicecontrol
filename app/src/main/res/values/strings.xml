@@ -2,4 +2,16 @@
 <resources>
     <!-- Nome provvisorio: il nome definitivo è ancora da decidere. -->
     <string name="app_name">NPC Control</string>
+
+    <string name="player_you">Tu</string>
+    <!-- Nomi degli avversari controllati dal computer, nell'ordine dei giocatori 1..7. -->
+    <string-array name="rival_names">
+        <item>Flamingo</item>
+        <item>Mojito</item>
+        <item>Coco Loco</item>
+        <item>Señor Mango</item>
+        <item>Neon Lola</item>
+        <item>Palmiro</item>
+        <item>Bahía</item>
+    </string-array>
 </resources>

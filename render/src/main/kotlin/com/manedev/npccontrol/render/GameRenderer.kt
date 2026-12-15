@@ -27,6 +27,7 @@ import com.manedev.npccontrol.core.CityLayout
 import com.manedev.npccontrol.core.CrowdWorld
 import com.manedev.npccontrol.core.FixedStepper
 import com.manedev.npccontrol.core.Logger
+import com.manedev.npccontrol.core.MatchResult
 import com.manedev.npccontrol.core.WorldConfig
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -34,7 +35,12 @@ import java.nio.FloatBuffer
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Statistiche pubblicate circa due volte al secondo sul thread principale. */
+data class PlayerScore(val player: Int, val size: Int, val alive: Boolean)
+
+/**
+ * Stato pubblicato sul thread principale circa due volte al secondo, e subito quando
+ * la partita finisce.
+ */
 data class FrameStats(
     val fps: Float = 0f,
     val simMs: Float = 0f,
@@ -42,7 +48,14 @@ data class FrameStats(
     val entities: Int = 0,
     val playerCrowd: Int = 0,
     val neutrals: Int = 0,
+    val remainingSeconds: Float = 0f,
+    /** Classifica corrente, dal primo all'ultimo. */
+    val scores: List<PlayerScore> = emptyList(),
+    val result: MatchResult? = null,
 )
+
+/** Colore sRGB (0xRRGGBB) del giocatore [player], uguale a quello della sua folla. */
+fun playerColorRgb(player: Int): Int = Palette.crowd[player + 1]
 
 /**
  * Renderer Filament dello spike. Possiede l'Engine e tutte le risorse GPU; gira sul thread
@@ -98,7 +111,7 @@ class GameRenderer(
     private val indirectLight: IndirectLight
 
     private val city = CityLayout.spikeDistrict()
-    private var world = CrowdWorld(city, WorldConfig(entityCount = 1000))
+    private var world = CrowdWorld(city, WorldConfig(entityCount = 1000, seed = System.nanoTime()))
     private val stepper = FixedStepper()
 
     private var running = false
@@ -113,6 +126,8 @@ class GameRenderer(
     private var statSimNanos = 0L
     private var statCpuNanos = 0L
     private var statWindowStart = 0L
+    private var resultPublished = false
+    private var drawnInstances = 0
 
     init {
         Logger.i(TAG, "Filament engine creato, backend=${engine.backend}")
@@ -184,11 +199,19 @@ class GameRenderer(
     }
 
     /** Ricrea la simulazione con un numero diverso di entità (stesso layout di città). */
-    fun newMatch(entityCount: Int) {
+    fun newMatch(entityCount: Int, durationSeconds: Float) {
         val n = entityCount.coerceIn(WorldConfig.MAX_PLAYERS, MAX_ENTITIES)
-        world = CrowdWorld(city, WorldConfig(entityCount = n, seed = System.nanoTime()))
-        engine.renderableManager.setInstanceCount(engine.renderableManager.getInstance(characterEntity), n)
-        Logger.i(TAG, "Nuovo match di prova con $n entità")
+        world = CrowdWorld(
+            city,
+            WorldConfig(
+                entityCount = n,
+                maxEntities = min(n + n / 4, MAX_ENTITIES),
+                durationSeconds = durationSeconds,
+                seed = System.nanoTime(),
+            ),
+        )
+        resultPublished = false
+        Logger.i(TAG, "Nuova partita: $n entità, ${durationSeconds.toInt()} s")
     }
 
     fun setInput(x: Float, z: Float) {
@@ -285,6 +308,12 @@ class GameRenderer(
             floats.put(w.heading[i])
             floats.put((w.owner[i] + 1).toFloat())
         }
+        // Il numero di entità cambia durante la partita (respawn dei neutrali).
+        if (w.count != drawnInstances) {
+            val rm = engine.renderableManager
+            rm.setInstanceCount(rm.getInstance(characterEntity), w.count)
+            drawnInstances = w.count
+        }
         val rows = (w.count + DATA_WIDTH - 1) / DATA_WIDTH
         bytes.position(0)
         bytes.limit(rows * DATA_WIDTH * 16)
@@ -312,16 +341,21 @@ class GameRenderer(
         statSimNanos += simNanos
         statCpuNanos += cpuNanos
         val window = frameTimeNanos - statWindowStart
-        if (window >= 500_000_000L) {
-            val w = world
+        val w = world
+        val justFinished = w.isFinished && !resultPublished
+        if (window >= 500_000_000L || justFinished) {
+            resultPublished = w.isFinished
             onStats(
                 FrameStats(
-                    fps = statFrames * 1e9f / window,
+                    fps = statFrames * 1e9f / window.coerceAtLeast(1L),
                     simMs = statSimNanos / 1e6f / statFrames,
                     cpuFrameMs = statCpuNanos / 1e6f / statFrames,
                     entities = w.count,
                     playerCrowd = w.crowdSize[0],
-                    neutrals = w.count - w.crowdSize.sum(),
+                    neutrals = w.neutralCount,
+                    remainingSeconds = w.remainingSeconds,
+                    scores = w.ranking().map { PlayerScore(it, w.crowdSize[it], w.alive[it]) },
+                    result = w.result,
                 ),
             )
             statFrames = 0; statSimNanos = 0; statCpuNanos = 0
@@ -421,6 +455,7 @@ class GameRenderer(
             .build(engine, characterEntity)
         val rm = engine.renderableManager
         rm.setInstanceCount(rm.getInstance(characterEntity), world.count)
+        drawnInstances = world.count
         scene.addEntity(characterEntity)
     }
 

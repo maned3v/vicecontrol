@@ -1,24 +1,36 @@
 package com.manedev.npccontrol.core
 
 import kotlin.math.atan2
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 import kotlin.random.Random
 
 data class WorldConfig(
     val playerCount: Int = 8,
+    /** Entità presenti all'avvio (leader + seguaci + neutrali). */
     val entityCount: Int = 1000,
+    /** Tetto massimo di entità, inclusi i neutrali che ricompaiono durante la partita. */
+    val maxEntities: Int = entityCount + entityCount / 4,
     val initialFollowers: Int = 5,
     val seed: Long = 1L,
+    val durationSeconds: Float = 300f,
     val leaderSpeed: Float = 6f,
     val followerSpeed: Float = 7.5f,
     val neutralSpeed: Float = 1.2f,
     val bodyRadius: Float = 0.28f,
     val captureRadius: Float = 0.6f,
+    /** Ogni membro della folla più grande può rubare un avversario al massimo ogni [stealInterval] secondi. */
+    val stealInterval: Float = 0.3f,
+    val neutralRespawnPerSecond: Float = 6f,
+    /** I neutrali ricompaiono finché sono meno di questa frazione di quelli iniziali. */
+    val neutralTargetFraction: Float = 0.5f,
 ) {
     init {
         require(playerCount in 1..MAX_PLAYERS) { "playerCount deve essere tra 1 e $MAX_PLAYERS" }
         require(entityCount >= playerCount) { "entityCount deve essere >= playerCount" }
+        require(maxEntities >= entityCount) { "maxEntities deve essere >= entityCount" }
+        require(durationSeconds > 0f) { "durationSeconds deve essere > 0" }
     }
 
     companion object {
@@ -26,27 +38,56 @@ data class WorldConfig(
     }
 }
 
+enum class EndReason {
+    /** Tempo scaduto: vince la folla più numerosa (a pari merito vincono tutte). */
+    TIMEOUT,
+    /** È rimasto un solo giocatore in gioco. */
+    LAST_STANDING,
+    /** Il giocatore umano è stato eliminato. */
+    PLAYER_ELIMINATED,
+}
+
+data class MatchResult(
+    val winners: List<Int>,
+    val reason: EndReason,
+    /** Classifica finale: indici dei giocatori dal primo all'ultimo. */
+    val ranking: List<Int>,
+)
+
 /**
- * Stato della simulazione in layout SoA (array paralleli) per evitare allocazioni e
+ * Stato e regole della partita, in layout SoA (array paralleli) per evitare allocazioni e
  * permettere al renderer di leggere direttamente i dati.
  *
- * Le entità 0 until playerCount sono i leader; il leader 0 è il giocatore umano.
- * owner = NEUTRAL per gli NPC bianchi, altrimenti l'indice del giocatore.
+ * Le entità 0 until playerCount nascono come leader; il leader 0 è il giocatore umano.
+ * owner = NEUTRAL per gli NPC bianchi, altrimenti l'indice del giocatore. Un leader eliminato
+ * resta in gioco come seguace della folla che lo ha catturato.
  *
- * Questa è la versione dello spike: movimento, separazione, collisioni e cattura dei neutrali.
- * Furto tra folle, eliminazione e timer arrivano nella milestone "core".
+ * Regole:
+ * - un neutrale che tocca un membro qualsiasi di una folla entra in quella folla;
+ * - al contatto tra membri di folle diverse, la folla più numerosa ruba il membro avversario
+ *   (a pari numero non succede niente); ogni membro ruba al massimo uno ogni stealInterval;
+ * - un leader si può catturare solo quando è rimasto senza folla: il giocatore è eliminato;
+ * - la partita finisce allo scadere del tempo, quando resta un solo giocatore o quando
+ *   viene eliminato il giocatore umano.
  */
 class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
-    val count: Int = config.entityCount
+    val capacity: Int = config.maxEntities
     val playerCount: Int = config.playerCount
 
-    val posX = FloatArray(count)
-    val posZ = FloatArray(count)
-    val velX = FloatArray(count)
-    val velZ = FloatArray(count)
-    val heading = FloatArray(count)
-    val owner = IntArray(count)
+    var count: Int = config.entityCount
+        private set
+
+    val posX = FloatArray(capacity)
+    val posZ = FloatArray(capacity)
+    val velX = FloatArray(capacity)
+    val velZ = FloatArray(capacity)
+    val heading = FloatArray(capacity)
+    val owner = IntArray(capacity)
     val crowdSize = IntArray(playerCount)
+    val alive = BooleanArray(playerCount) { true }
+
+    /** Giocatori nell'ordine in cui sono stati eliminati. */
+    val eliminationOrder = ArrayList<Int>()
 
     /** Input del giocatore umano, componenti in [-1, 1]. */
     var inputX = 0f
@@ -55,33 +96,49 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
     var elapsedSeconds = 0f
         private set
 
-    private val rnd = Random(config.seed)
-    private val hash = SpatialHash(city.halfSize, cellSize = 1f, capacity = count)
-    private val wanderTimer = FloatArray(count)
-    private val waypointX = FloatArray(playerCount)
-    private val waypointZ = FloatArray(playerCount)
-    private val waypointTimer = FloatArray(playerCount)
+    var result: MatchResult? = null
+        private set
+
+    val isFinished: Boolean get() = result != null
+    val remainingSeconds: Float get() = max(0f, config.durationSeconds - elapsedSeconds)
+    val neutralCount: Int get() = count - crowdSize.sum()
+
+    internal val rnd = Random(config.seed)
+    private val hash = SpatialHash(city.halfSize, cellSize = 1f, capacity = capacity)
+    private val wanderTimer = FloatArray(capacity)
+    private val stealCooldown = FloatArray(capacity)
+    private val neutralTarget: Int
+    private var respawnAccumulator = 0f
+    private val bots: BotController
 
     init {
         spawn()
+        neutralTarget = (neutralCount * config.neutralTargetFraction).toInt()
+        bots = BotController(this)
     }
 
-    fun isLeader(i: Int) = i < playerCount
+    /** true se l'entità è il leader (vivo) della propria folla. */
+    fun isLeader(i: Int) = i < playerCount && owner[i] == i
+
+    /** Giocatori in gioco per dimensione decrescente, poi gli eliminati dall'ultimo al primo. */
+    fun ranking(): List<Int> {
+        val living = (0 until playerCount).filter { alive[it] }.sortedWith(
+            compareByDescending<Int> { crowdSize[it] }.thenBy { it },
+        )
+        return living + eliminationOrder.asReversed()
+    }
+
+    // ------------------------------------------------------------------ spawn
 
     private fun spawn() {
         owner.fill(NEUTRAL)
-        val roads = city.roadLines
-        val intersections = ArrayList<Pair<Float, Float>>()
-        for (x in roads) for (z in roads) intersections += x to z
-        intersections.shuffle(rnd)
-
+        val order = (0 until city.intersectionCount).shuffled(rnd)
         for (p in 0 until playerCount) {
-            val (x, z) = intersections[p % intersections.size]
-            posX[p] = x
-            posZ[p] = z
+            val k = order[p % order.size]
+            posX[p] = city.intersections[k * 2]
+            posZ[p] = city.intersections[k * 2 + 1]
             owner[p] = p
             crowdSize[p] = 1
-            pickWaypoint(p)
         }
 
         val maxFollowers = (count - playerCount) / playerCount
@@ -114,7 +171,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         posX[i] = x; posZ[i] = z
     }
 
-    private fun placeRandomFree(i: Int) {
+    internal fun placeRandomFree(i: Int) {
         val h = city.halfSize - 1f
         while (true) {
             val px = (rnd.nextFloat() * 2 - 1) * h
@@ -126,49 +183,36 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         }
     }
 
-    private fun pickWaypoint(p: Int) {
-        val roads = city.roadLines
-        waypointX[p] = roads[rnd.nextInt(roads.size)]
-        waypointZ[p] = roads[rnd.nextInt(roads.size)]
-        waypointTimer[p] = 4f + rnd.nextFloat() * 4f
-    }
+    // ------------------------------------------------------------------ step
 
     fun step(dt: Float) {
-        steerLeaders(dt)
+        if (isFinished) return
+        steerHuman()
+        bots.update(dt)
         steerFollowersAndNeutrals(dt)
         integrate(dt)
+        for (i in 0 until count) if (stealCooldown[i] > 0f) stealCooldown[i] -= dt
         resolveContacts()
         resolveStatic()
+        respawnNeutrals(dt)
         elapsedSeconds += dt
+        checkEnd()
     }
 
-    private fun steerLeaders(dt: Float) {
-        // Giocatore umano
+    private fun steerHuman() {
+        if (!alive[0]) return
         var ix = inputX
         var iz = inputZ
         val len = sqrt(ix * ix + iz * iz)
         if (len > 1f) { ix /= len; iz /= len }
         velX[0] = ix * config.leaderSpeed
         velZ[0] = iz * config.leaderSpeed
-
-        // Bot: inseguono waypoint sugli incroci stradali
-        for (p in 1 until playerCount) {
-            waypointTimer[p] -= dt
-            val dx = waypointX[p] - posX[p]
-            val dz = waypointZ[p] - posZ[p]
-            val d = sqrt(dx * dx + dz * dz)
-            if (d < 1.5f || waypointTimer[p] <= 0f) pickWaypoint(p)
-            if (d > 0.001f) {
-                val s = config.leaderSpeed * 0.85f
-                velX[p] = dx / d * s
-                velZ[p] = dz / d * s
-            }
-        }
     }
 
     private fun steerFollowersAndNeutrals(dt: Float) {
         val blend = min(1f, dt * 8f)
-        for (i in playerCount until count) {
+        for (i in 0 until count) {
+            if (isLeader(i)) continue
             val o = owner[i]
             if (o == NEUTRAL) {
                 wanderTimer[i] -= dt
@@ -223,7 +267,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
                     val dx = posX[j] - xi
                     val dz = posZ[j] - zi
                     val d2 = dx * dx + dz * dz
-                    if (d2 < capture2) tryCapture(i, j)
+                    if (d2 < capture2) interact(i, j)
                     if (d2 < minDist2 && d2 > 1e-8f) {
                         val d = sqrt(d2)
                         val push = (minDist - d) / d
@@ -240,13 +284,38 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         }
     }
 
-    private fun tryCapture(a: Int, b: Int) {
+    private fun interact(a: Int, b: Int) {
         val oa = owner[a]
         val ob = owner[b]
-        if (oa != NEUTRAL && ob == NEUTRAL) {
-            owner[b] = oa; crowdSize[oa]++
-        } else if (ob != NEUTRAL && oa == NEUTRAL) {
-            owner[a] = ob; crowdSize[ob]++
+        if (oa == ob) return
+        when {
+            oa == NEUTRAL -> convert(a, ob)
+            ob == NEUTRAL -> convert(b, oa)
+            crowdSize[oa] > crowdSize[ob] -> trySteal(attacker = a, victim = b)
+            crowdSize[ob] > crowdSize[oa] -> trySteal(attacker = b, victim = a)
+            // pari numero: nessun furto
+        }
+    }
+
+    private fun trySteal(attacker: Int, victim: Int) {
+        if (stealCooldown[attacker] > 0f) return
+        // Il leader si cattura solo quando è rimasto senza folla.
+        if (isLeader(victim) && crowdSize[victim] > 1) return
+        convert(victim, owner[attacker])
+        stealCooldown[attacker] = config.stealInterval
+        stealCooldown[victim] = config.stealInterval
+    }
+
+    private fun convert(i: Int, newOwner: Int) {
+        val old = owner[i]
+        val wasLeader = isLeader(i)
+        if (old != NEUTRAL) crowdSize[old]--
+        owner[i] = newOwner
+        crowdSize[newOwner]++
+        if (wasLeader) {
+            alive[old] = false
+            eliminationOrder += old
+            Logger.i(TAG, "Giocatore $old eliminato dal giocatore $newOwner a ${String.format(java.util.Locale.ROOT, "%.1f", elapsedSeconds)} s")
         }
     }
 
@@ -280,8 +349,40 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         }
     }
 
+    private fun respawnNeutrals(dt: Float) {
+        respawnAccumulator += dt * config.neutralRespawnPerSecond
+        while (respawnAccumulator >= 1f) {
+            respawnAccumulator -= 1f
+            if (count >= capacity || neutralCount >= neutralTarget) {
+                respawnAccumulator = 0f
+                return
+            }
+            val i = count++
+            owner[i] = NEUTRAL
+            velX[i] = 0f; velZ[i] = 0f
+            stealCooldown[i] = 0f
+            wanderTimer[i] = rnd.nextFloat() * 2f
+            placeRandomFree(i)
+        }
+    }
+
+    private fun checkEnd() {
+        val reason = when {
+            !alive[0] -> EndReason.PLAYER_ELIMINATED
+            alive.count { it } <= 1 -> EndReason.LAST_STANDING
+            elapsedSeconds >= config.durationSeconds -> EndReason.TIMEOUT
+            else -> return
+        }
+        val ranking = ranking()
+        val best = (0 until playerCount).filter { alive[it] }.maxOfOrNull { crowdSize[it] } ?: 0
+        val winners = (0 until playerCount).filter { alive[it] && crowdSize[it] == best }
+        result = MatchResult(winners, reason, ranking)
+        Logger.i(TAG, "Fine partita ($reason) a ${String.format(java.util.Locale.ROOT, "%.1f", elapsedSeconds)} s, vincitori $winners, classifica $ranking")
+    }
+
     companion object {
         const val NEUTRAL = -1
+        private const val TAG = "CrowdWorld"
         private const val TWO_PI = (2.0 * Math.PI).toFloat()
     }
 }

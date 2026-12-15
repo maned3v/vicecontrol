@@ -34,6 +34,51 @@ class CityLayout(
     fun isInside(x: Float, z: Float): Boolean =
         x >= -halfSize && x <= halfSize && z >= -halfSize && z <= halfSize
 
+    /** Incroci stradali come coppie (x, z) appiattite: [x0, z0, x1, z1, ...]. */
+    val intersections: FloatArray = FloatArray(roadLines.size * roadLines.size * 2).also { out ->
+        var k = 0
+        for (x in roadLines) for (z in roadLines) { out[k++] = x; out[k++] = z }
+    }
+
+    val intersectionCount: Int get() = intersections.size / 2
+
+    /** true se il segmento (x0,z0)-(x1,z1) non attraversa edifici (allargati di [margin]). */
+    fun hasLineOfSight(x0: Float, z0: Float, x1: Float, z1: Float, margin: Float = 0f): Boolean {
+        for (b in buildings) {
+            if (segmentHitsBox(x0, z0, x1, z1, b.minX - margin, b.minZ - margin, b.maxX + margin, b.maxZ + margin)) return false
+        }
+        return true
+    }
+
+    private fun segmentHitsBox(
+        x0: Float, z0: Float, x1: Float, z1: Float,
+        minX: Float, minZ: Float, maxX: Float, maxZ: Float,
+    ): Boolean {
+        var tMin = 0f
+        var tMax = 1f
+        val dx = x1 - x0
+        val dz = z1 - z0
+        if (kotlin.math.abs(dx) < 1e-6f) {
+            if (x0 < minX || x0 > maxX) return false
+        } else {
+            val t1 = (minX - x0) / dx
+            val t2 = (maxX - x0) / dx
+            tMin = maxOf(tMin, minOf(t1, t2))
+            tMax = minOf(tMax, maxOf(t1, t2))
+            if (tMin > tMax) return false
+        }
+        if (kotlin.math.abs(dz) < 1e-6f) {
+            if (z0 < minZ || z0 > maxZ) return false
+        } else {
+            val t1 = (minZ - z0) / dz
+            val t2 = (maxZ - z0) / dz
+            tMin = maxOf(tMin, minOf(t1, t2))
+            tMax = minOf(tMax, maxOf(t1, t2))
+            if (tMin > tMax) return false
+        }
+        return true
+    }
+
     companion object {
         const val PASTEL_COLORS = 6
 
