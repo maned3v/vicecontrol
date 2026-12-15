@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -63,6 +62,15 @@ import com.manedev.npccontrol.render.GameRenderer
 import com.manedev.npccontrol.render.PlayerScore
 import com.manedev.npccontrol.render.playerColorRgb
 import java.util.Locale
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.style.TextOverflow
+import com.manedev.npccontrol.core.Difficulty
+import com.manedev.npccontrol.core.HighScore
+import java.text.DateFormat
+import java.util.Date
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,29 +87,71 @@ class MainActivity : ComponentActivity() {
 private val ENTITY_OPTIONS = intArrayOf(250, 500, 1000, 2000, 4000)
 private val DURATION_OPTIONS = intArrayOf(60, 180, 300, 600)
 private val PANEL = Color(0xAA1B1030)
+private val HIGHLIGHT = Color(0x33FF3EA5)
+private const val RIVALS = 7
+
+/** Nomi dei rivali della partita corrente (indice 0 = giocatore 1). */
+private val LocalRivalNames = staticCompositionLocalOf { emptyList<String>() }
 
 @Composable
 private fun playerName(p: Int): String {
     if (p == 0) return stringResource(R.string.player_you)
-    val names = stringArrayResource(R.array.rival_names)
-    return names.getOrElse(p - 1) { "#$p" }
+    return LocalRivalNames.current.getOrElse(p - 1) { "#$p" }
 }
+
 private fun playerColor(p: Int) = Color(0xFF000000.toInt() or playerColorRgb(p))
+
+@Composable
+private fun difficultyLabel(d: Difficulty): String = stringResource(
+    when (d) {
+        Difficulty.EASY -> R.string.difficulty_easy
+        Difficulty.NORMAL -> R.string.difficulty_normal
+        Difficulty.HARD -> R.string.difficulty_hard
+    },
+)
 
 @Composable
 private fun GameScreen() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val namePool = remember { context.resources.getStringArray(R.array.rival_names).toList() }
+    val store = remember { HighScoreStore(context.applicationContext) }
     var stats by remember { mutableStateOf(FrameStats()) }
     var entityCount by remember { mutableIntStateOf(1000) }
     var duration by remember { mutableFloatStateOf(300f) }
+    var difficulty by remember { mutableStateOf(Difficulty.NORMAL) }
+    var rivalNames by remember { mutableStateOf(namePool.shuffled().take(RIVALS)) }
     var shadows by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
+    var showRecords by remember { mutableStateOf(false) }
+    var records by remember { mutableStateOf(store.load().entries) }
+    var lastRecord by remember { mutableStateOf<HighScore?>(null) }
+    var lastRecordPosition by remember { mutableIntStateOf(-1) }
     val renderer = remember { GameRenderer(context.applicationContext) { stats = it } }
 
-    fun restart() {
-        renderer.newMatch(entityCount, duration)
+    fun restart(d: Difficulty) {
+        difficulty = d
+        rivalNames = namePool.shuffled().take(RIVALS)
+        renderer.newMatch(entityCount, duration, d)
         stats = stats.copy(result = null)
+        showSettings = false
+        showRecords = false
+    }
+
+    // Registra il punteggio una sola volta, quando arriva il risultato della partita.
+    val result = stats.result
+    LaunchedEffect(result) {
+        if (result == null) return@LaunchedEffect
+        val entry = HighScore(
+            score = result.peakSizes[0],
+            difficulty = difficulty,
+            won = 0 in result.winners,
+            timestampMillis = System.currentTimeMillis(),
+        )
+        val (table, position) = store.add(entry)
+        records = table.entries
+        lastRecord = entry
+        lastRecordPosition = position
     }
 
     DisposableEffect(lifecycleOwner, renderer) {
@@ -119,51 +169,67 @@ private fun GameScreen() {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        AndroidView(
-            factory = { ctx -> SurfaceView(ctx).also(renderer::attach) },
-            modifier = Modifier.fillMaxSize(),
-        )
+    CompositionLocalProvider(LocalRivalNames provides rivalNames) {
+        Box(Modifier.fillMaxSize()) {
+            AndroidView(
+                factory = { ctx -> SurfaceView(ctx).also(renderer::attach) },
+                modifier = Modifier.fillMaxSize(),
+            )
 
-        Joystick(onInput = renderer::setInput)
+            Joystick(onInput = renderer::setInput)
 
-        Column(
-            Modifier.safeDrawingPadding().padding(12.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.Top) {
-                Leaderboard(stats.scores)
-                Spacer(Modifier.weight(1f))
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        formatClock(stats.remainingSeconds),
-                        color = Color.White,
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.background(PANEL, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
-                    )
-                    TextButton(onClick = { showSettings = !showSettings }) {
-                        Text(if (showSettings) "Chiudi" else "Opzioni", color = Color.White)
+            Column(
+                Modifier.safeDrawingPadding().padding(12.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Leaderboard(stats.scores)
+                    Spacer(Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            formatClock(stats.remainingSeconds),
+                            color = Color.White,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.background(PANEL, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
+                        )
+                        Text(difficultyLabel(difficulty), color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                        TextButton(onClick = { showSettings = !showSettings; showRecords = false }) {
+                            Text(if (showSettings) "Chiudi" else "Opzioni", color = Color.White)
+                        }
+                        TextButton(onClick = { showRecords = !showRecords; showSettings = false }) {
+                            Text(if (showRecords) "Chiudi" else "Record", color = Color.White)
+                        }
                     }
+                }
+
+                if (showSettings) {
+                    SettingsPanel(
+                        stats = stats,
+                        entityCount = entityCount,
+                        duration = duration,
+                        shadows = shadows,
+                        onEntityCount = { entityCount = it },
+                        onDuration = { duration = it },
+                        onShadows = { shadows = it; renderer.setShadowsEnabled(it) },
+                        onRestart = ::restart,
+                    )
+                }
+                if (showRecords) {
+                    RecordsPanel(records, highlight = null)
                 }
             }
 
-            if (showSettings) {
-                SettingsPanel(
-                    stats = stats,
-                    entityCount = entityCount,
-                    duration = duration,
-                    shadows = shadows,
-                    onEntityCount = { entityCount = it },
-                    onDuration = { duration = it },
-                    onShadows = { shadows = it; renderer.setShadowsEnabled(it) },
-                    onRestart = { restart(); showSettings = false },
+            result?.let {
+                ResultOverlay(
+                    result = it,
+                    scores = stats.scores,
+                    records = records,
+                    lastRecord = lastRecord,
+                    lastRecordPosition = lastRecordPosition,
+                    onRestart = ::restart,
                 )
             }
-        }
-
-        stats.result?.let { result ->
-            ResultOverlay(result, stats.scores, onRestart = ::restart)
         }
     }
 }
@@ -190,9 +256,48 @@ private fun ScoreRow(rank: Int, s: PlayerScore) {
             fontSize = 13.sp,
             fontWeight = if (s.player == 0) FontWeight.Bold else FontWeight.Normal,
             textDecoration = if (s.alive) null else TextDecoration.LineThrough,
-            modifier = Modifier.padding(start = 6.dp).width(96.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 6.dp).width(110.dp),
         )
         Text("${s.size}", color = Color.White.copy(alpha = alpha), fontSize = 13.sp)
+    }
+}
+
+/** Tre bottoni per iniziare una nuova partita con la difficoltà scelta. */
+@Composable
+private fun NewMatchButtons(onRestart: (Difficulty) -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Nuova partita", color = Color.White, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (d in Difficulty.entries) {
+                Button(onClick = { onRestart(d) }) { Text(difficultyLabel(d)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordsPanel(records: List<HighScore>, highlight: HighScore?) {
+    val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    Column(
+        Modifier.fillMaxWidth().background(PANEL, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("I tuoi record", color = Color.White, fontWeight = FontWeight.Bold)
+        if (records.isEmpty()) {
+            Text("Nessuna partita ancora conclusa.", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+        }
+        records.forEachIndexed { i, r ->
+            val rowModifier = if (r == highlight) Modifier.background(HIGHLIGHT, RoundedCornerShape(6.dp)) else Modifier
+            Row(rowModifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${i + 1}", color = Color.White, fontSize = 13.sp, modifier = Modifier.width(22.dp))
+                Text("${r.score}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(48.dp))
+                Text(difficultyLabel(r.difficulty), color = Color.White, fontSize = 13.sp, modifier = Modifier.width(70.dp))
+                Text(if (r.won) "Vinta" else "", color = Color(0xFFFFD60A), fontSize = 13.sp, modifier = Modifier.width(44.dp))
+                Text(dateFormat.format(Date(r.timestampMillis)), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            }
+        }
     }
 }
 
@@ -205,7 +310,7 @@ private fun SettingsPanel(
     onEntityCount: (Int) -> Unit,
     onDuration: (Float) -> Unit,
     onShadows: (Boolean) -> Unit,
-    onRestart: () -> Unit,
+    onRestart: (Difficulty) -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth().background(PANEL, RoundedCornerShape(12.dp)).padding(12.dp),
@@ -234,14 +339,22 @@ private fun SettingsPanel(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Ombre", color = Color.White, modifier = Modifier.padding(end = 8.dp))
             Switch(checked = shadows, onCheckedChange = onShadows)
-            Spacer(Modifier.weight(1f))
-            Button(onClick = onRestart) { Text("Nuova partita") }
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            NewMatchButtons(onRestart)
         }
     }
 }
 
 @Composable
-private fun ResultOverlay(result: MatchResult, scores: List<PlayerScore>, onRestart: () -> Unit) {
+private fun ResultOverlay(
+    result: MatchResult,
+    scores: List<PlayerScore>,
+    records: List<HighScore>,
+    lastRecord: HighScore?,
+    lastRecordPosition: Int,
+    onRestart: (Difficulty) -> Unit,
+) {
     val title = when {
         result.reason == EndReason.PLAYER_ELIMINATED -> "Sei stato eliminato"
         0 in result.winners && result.winners.size > 1 -> "Pareggio al primo posto!"
@@ -258,9 +371,19 @@ private fun ResultOverlay(result: MatchResult, scores: List<PlayerScore>, onRest
         Modifier.fillMaxSize().background(Color(0xCC0D0618)).pointerInput(Unit) { detectDragGestures { _, _ -> } },
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text(title, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
             Text(subtitle, color = Color.White.copy(alpha = 0.8f))
+            val score = result.peakSizes[0]
+            Text(
+                if (lastRecordPosition >= 0) "Punteggio $score · nuovo record, ${lastRecordPosition + 1}° posto!" else "Punteggio $score",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+            )
             val byPlayer = scores.associateBy { it.player }
             Column(
                 Modifier.background(PANEL, RoundedCornerShape(12.dp)).padding(12.dp),
@@ -270,7 +393,8 @@ private fun ResultOverlay(result: MatchResult, scores: List<PlayerScore>, onRest
                     ScoreRow(i + 1, byPlayer[p] ?: PlayerScore(p, 0, false))
                 }
             }
-            Button(onClick = onRestart) { Text("Nuova partita") }
+            NewMatchButtons(onRestart)
+            RecordsPanel(records, highlight = lastRecord?.takeIf { lastRecordPosition >= 0 })
         }
     }
 }

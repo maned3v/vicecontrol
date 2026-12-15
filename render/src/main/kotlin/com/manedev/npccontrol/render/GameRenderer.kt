@@ -23,8 +23,10 @@ import com.google.android.filament.TextureSampler
 import com.google.android.filament.View
 import com.google.android.filament.Viewport
 import com.google.android.filament.android.UiHelper
+import com.manedev.npccontrol.core.BotProfile
 import com.manedev.npccontrol.core.CityLayout
 import com.manedev.npccontrol.core.CrowdWorld
+import com.manedev.npccontrol.core.Difficulty
 import com.manedev.npccontrol.core.FixedStepper
 import com.manedev.npccontrol.core.Logger
 import com.manedev.npccontrol.core.MatchResult
@@ -199,7 +201,7 @@ class GameRenderer(
     }
 
     /** Ricrea la simulazione con un numero diverso di entità (stesso layout di città). */
-    fun newMatch(entityCount: Int, durationSeconds: Float) {
+    fun newMatch(entityCount: Int, durationSeconds: Float, difficulty: Difficulty) {
         val n = entityCount.coerceIn(WorldConfig.MAX_PLAYERS, MAX_ENTITIES)
         world = CrowdWorld(
             city,
@@ -208,10 +210,11 @@ class GameRenderer(
                 maxEntities = min(n + n / 4, MAX_ENTITIES),
                 durationSeconds = durationSeconds,
                 seed = System.nanoTime(),
+                bots = BotProfile.of(difficulty),
             ),
         )
         resultPublished = false
-        Logger.i(TAG, "Nuova partita: $n entità, ${durationSeconds.toInt()} s")
+        Logger.i(TAG, "Nuova partita: $n entità, ${durationSeconds.toInt()} s, difficoltà $difficulty")
     }
 
     fun setInput(x: Float, z: Float) {

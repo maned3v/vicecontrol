@@ -25,18 +25,14 @@ data class WorldConfig(
     val neutralRespawnPerSecond: Float = 6f,
     /** I neutrali ricompaiono finché sono meno di questa frazione di quelli iniziali. */
     val neutralTargetFraction: Float = 0.5f,
-    /**
-     * Vantaggio dei bot: moltiplica la velocità dei loro leader, la distanza a cui le loro
-     * folle catturano e rubano, e la frequenza dei loro furti. 1 = stesse regole del giocatore.
-     */
-    val botBoost: Float = 1.2f,
+    /** Comportamento e vantaggi dei bot (livello di difficoltà). */
+    val bots: BotProfile = BotProfile.NORMAL,
 ) {
     init {
         require(playerCount in 1..MAX_PLAYERS) { "playerCount deve essere tra 1 e $MAX_PLAYERS" }
         require(entityCount >= playerCount) { "entityCount deve essere >= playerCount" }
         require(maxEntities >= entityCount) { "maxEntities deve essere >= entityCount" }
         require(durationSeconds > 0f) { "durationSeconds deve essere > 0" }
-        require(botBoost > 0f) { "botBoost deve essere > 0" }
     }
 
     companion object {
@@ -58,6 +54,8 @@ data class MatchResult(
     val reason: EndReason,
     /** Classifica finale: indici dei giocatori dal primo all'ultimo. */
     val ranking: List<Int>,
+    /** Folla più grande raggiunta da ciascun giocatore durante la partita. */
+    val peakSizes: List<Int>,
 )
 
 /**
@@ -90,6 +88,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
     val heading = FloatArray(capacity)
     val owner = IntArray(capacity)
     val crowdSize = IntArray(playerCount)
+    val peakCrowdSize = IntArray(playerCount)
     val alive = BooleanArray(playerCount) { true }
 
     /** Giocatori nell'ordine in cui sono stati eliminati. */
@@ -119,6 +118,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
 
     init {
         spawn()
+        crowdSize.copyInto(peakCrowdSize)
         neutralTarget = (neutralCount * config.neutralTargetFraction).toInt()
         bots = BotController(this)
     }
@@ -263,7 +263,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         hash.rebuild(posX, posZ, count)
         val minDist = config.bodyRadius * 2f
         val minDist2 = minDist * minDist
-        val maxCapture = config.captureRadius * maxOf(1f, config.botBoost)
+        val maxCapture = config.captureRadius * maxOf(1f, config.bots.eatBoost)
         val maxCapture2 = maxCapture * maxCapture
         val radius = maxOf(minDist, maxCapture)
         for (i in 0 until count) {
@@ -293,7 +293,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
 
     /** Distanza a cui le entità della folla [player] catturano e rubano. */
     private fun reach2(player: Int): Float {
-        val r = if (player == 0) config.captureRadius else config.captureRadius * config.botBoost
+        val r = if (player == 0) config.captureRadius else config.captureRadius * config.bots.eatBoost
         return r * r
     }
 
@@ -316,7 +316,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         if (isLeader(victim) && crowdSize[victim] > 1) return
         val thief = owner[attacker]
         convert(victim, thief)
-        val interval = if (thief == 0) config.stealInterval else config.stealInterval / config.botBoost
+        val interval = if (thief == 0) config.stealInterval else config.stealInterval / config.bots.eatBoost
         stealCooldown[attacker] = interval
         stealCooldown[victim] = interval
     }
@@ -327,6 +327,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         if (old != NEUTRAL) crowdSize[old]--
         owner[i] = newOwner
         crowdSize[newOwner]++
+        if (crowdSize[newOwner] > peakCrowdSize[newOwner]) peakCrowdSize[newOwner] = crowdSize[newOwner]
         if (wasLeader) {
             alive[old] = false
             eliminationOrder += old
@@ -391,7 +392,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         val ranking = ranking()
         val best = (0 until playerCount).filter { alive[it] }.maxOfOrNull { crowdSize[it] } ?: 0
         val winners = (0 until playerCount).filter { alive[it] && crowdSize[it] == best }
-        result = MatchResult(winners, reason, ranking)
+        result = MatchResult(winners, reason, ranking, peakCrowdSize.toList())
         Logger.i(TAG, "Fine partita ($reason) a ${String.format(java.util.Locale.ROOT, "%.1f", elapsedSeconds)} s, vincitori $winners, classifica $ranking")
     }
 

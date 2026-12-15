@@ -7,7 +7,7 @@ enum class BotMode { COLLECT, CHASE, FLEE, WANDER }
 /**
  * Intelligenza dei leader controllati dal computer (giocatori 1 until playerCount).
  *
- * Ogni [REPLAN_SECONDS] circa il bot sceglie un obiettivo:
+ * Ogni [BotProfile.replanSeconds] circa il bot sceglie un obiettivo:
  * 1. FLEE: una folla molto più grande è vicina → scappa nella direzione opposta;
  * 2. CHASE: una folla più piccola è a portata → insegue il suo leader;
  * 3. COLLECT: va verso il neutrale più vicino tra un campione casuale;
@@ -19,6 +19,7 @@ enum class BotMode { COLLECT, CHASE, FLEE, WANDER }
 class BotController(private val world: CrowdWorld) {
 
     private val n = world.playerCount
+    private val profile = world.config.bots
     val mode = Array(n) { BotMode.WANDER }
     private val targetX = FloatArray(n)
     private val targetZ = FloatArray(n)
@@ -36,12 +37,12 @@ class BotController(private val world: CrowdWorld) {
             if (replanTimer[p] <= 0f || dist(x, z, goalX[p], goalZ[p]) < 1.2f) {
                 chooseTarget(p)
                 chooseGoal(p, city)
-                replanTimer[p] = REPLAN_SECONDS + world.rnd.nextFloat() * 0.2f
+                replanTimer[p] = profile.replanSeconds + world.rnd.nextFloat() * 0.2f
             }
             val dx = goalX[p] - x
             val dz = goalZ[p] - z
             val d = sqrt(dx * dx + dz * dz)
-            val speed = world.config.leaderSpeed * BOT_SPEED_FACTOR * world.config.botBoost
+            val speed = world.config.leaderSpeed * BASE_SPEED_FACTOR * profile.speedBoost
             if (d > 0.05f) {
                 world.velX[p] = dx / d * speed
                 world.velZ[p] = dz / d * speed
@@ -59,15 +60,15 @@ class BotController(private val world: CrowdWorld) {
 
         // 1. Minaccia più vicina
         var threat = -1
-        var threatD = FLEE_RADIUS
+        var threatD = profile.fleeRadius
         // 2. Preda più vicina
         var prey = -1
-        var preyD = CHASE_RADIUS
+        var preyD = profile.chaseRadius
         for (q in 0 until n) {
             if (q == p || !world.alive[q]) continue
             val d = dist(x, z, world.posX[q], world.posZ[q])
             val other = world.crowdSize[q]
-            if (other > mySize * THREAT_RATIO && d < threatD) { threat = q; threatD = d }
+            if (other > mySize * profile.threatRatio && d < threatD) { threat = q; threatD = d }
             if (other * PREY_RATIO < mySize && d < preyD) { prey = q; preyD = d }
         }
 
@@ -90,7 +91,7 @@ class BotController(private val world: CrowdWorld) {
             else -> {
                 var best = -1
                 var bestD = Float.MAX_VALUE
-                repeat(NEUTRAL_SAMPLES) {
+                repeat(profile.neutralSamples) {
                     val i = world.rnd.nextInt(world.count)
                     if (world.owner[i] == CrowdWorld.NEUTRAL) {
                         val d = dist(x, z, world.posX[i], world.posZ[i])
@@ -144,13 +145,9 @@ class BotController(private val world: CrowdWorld) {
     }
 
     companion object {
-        const val REPLAN_SECONDS = 0.33f
-        const val BOT_SPEED_FACTOR = 0.92f
-        const val FLEE_RADIUS = 11.2f
-        const val CHASE_RADIUS = 26.4f
+        /** Velocità dei leader bot rispetto al giocatore, prima del boost del profilo. */
+        const val BASE_SPEED_FACTOR = 0.92f
         const val FLEE_DISTANCE = 14f
-        const val THREAT_RATIO = 1.38f
         const val PREY_RATIO = 1.15f
-        const val NEUTRAL_SAMPLES = 58
     }
 }

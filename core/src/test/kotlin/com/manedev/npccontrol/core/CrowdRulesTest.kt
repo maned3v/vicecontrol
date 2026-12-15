@@ -16,7 +16,7 @@ class CrowdRulesTest {
     private val city = CityLayout.spikeDistrict()
     private val dt = 1f / 60f
 
-    private fun world(players: Int, entities: Int, duration: Float = 180f) = CrowdWorld(
+    private fun world(players: Int, entities: Int, duration: Float = 180f, bots: BotProfile = BotProfile.NORMAL) = CrowdWorld(
         city,
         WorldConfig(
             playerCount = players,
@@ -26,6 +26,7 @@ class CrowdRulesTest {
             durationSeconds = duration,
             neutralRespawnPerSecond = 0f,
             seed = 1,
+            bots = bots,
         ),
     )
 
@@ -73,6 +74,28 @@ class CrowdRulesTest {
         w.step(dt)
         assertTrue((2..5).all { w.owner[it] == CrowdWorld.NEUTRAL }, "il giocatore non deve catturare a 0.68 m")
         assertTrue((6..9).any { w.owner[it] == 1 }, "il bot deve catturare a 0.68 m")
+    }
+
+    @Test
+    fun `in modalità facile i bot catturano alla stessa distanza del giocatore`() {
+        val w = world(players = 2, entities = 10, bots = BotProfile.EASY)
+        w.setup()
+        // Neutrali a 0.75 m: anche se il leader bot avanza di ~0.11 m verso uno di loro,
+        // resta oltre 0.6 m (raggio del giocatore); con il profilo normale (0.72) verrebbe catturato.
+        val offsets = listOf(0.75f to 0f, -0.75f to 0f, 0f to 0.75f, 0f to -0.75f)
+        w.place(0, -30f); w.place(1, 30f)
+        offsets.forEachIndexed { k, (ox, oz) -> w.place(6 + k, 30f + ox, oz) }
+        w.step(dt)
+        assertTrue((6..9).all { w.owner[it] == CrowdWorld.NEUTRAL })
+    }
+
+    @Test
+    fun `in ogni profilo il leader bot è più lento dei propri seguaci`() {
+        val cfg = WorldConfig()
+        for (d in Difficulty.entries) {
+            val leader = cfg.leaderSpeed * BotController.BASE_SPEED_FACTOR * BotProfile.of(d).speedBoost
+            assertTrue(leader < cfg.followerSpeed, "$d: leader $leader >= seguaci ${cfg.followerSpeed}")
+        }
     }
 
     @Test
