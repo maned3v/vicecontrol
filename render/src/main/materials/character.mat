@@ -1,0 +1,68 @@
+// Personaggi della folla, disegnati con un solo renderable a istanze manuali.
+// Per ogni istanza il vertex shader legge da instanceData un texel RGBA32F:
+//   x = posizione X, y = posizione Z, z = heading (radianti), w = indice colore nella palette.
+material {
+    name : character,
+    shadingModel : lit,
+    instanced : true,
+    parameters : [
+        {
+            type : sampler2d,
+            name : instanceData,
+            format : float,
+            precision : high,
+            filterable : false
+        },
+        {
+            type : float4[10],
+            name : palette
+        },
+        {
+            type : int,
+            name : dataWidth
+        },
+        {
+            type : float,
+            name : time
+        }
+    ],
+    variables : [
+        teamColor
+    ],
+    culling : back
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        int idx = getInstanceIndex();
+        int w = materialParams.dataWidth;
+        highp vec4 d = texelFetch(materialParams_instanceData, ivec2(idx % w, idx / w), 0);
+
+        float c = cos(d.z);
+        float s = sin(d.z);
+        highp vec3 local = getPosition().xyz;
+        highp vec3 rotated = vec3(c * local.x + s * local.z, local.y, -s * local.x + c * local.z);
+
+        // Passo "a saltelli": fase diversa per ogni istanza.
+        float bob = abs(sin(materialParams.time * 9.0 + float(idx) * 1.7)) * 0.07;
+
+        // worldPosition è già relativo alla camera e include la trasformazione (identità)
+        // del renderable: aggiungiamo solo lo spostamento dell'istanza.
+        material.worldPosition.xyz += rotated - local + vec3(d.x, bob, d.y);
+
+        highp vec3 n = material.worldNormal;
+        material.worldNormal = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
+
+        int colorIndex = clamp(int(d.w + 0.5), 0, 9);
+        material.teamColor = materialParams.palette[colorIndex];
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(variable_teamColor.rgb, 1.0);
+        material.roughness = 0.55;
+        material.metallic = 0.0;
+    }
+}
