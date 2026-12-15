@@ -58,6 +58,24 @@ class CrowdRulesTest {
     }
 
     @Test
+    fun `le folle dei bot catturano da più lontano del giocatore`() {
+        val w = world(players = 2, entities = 10)
+        w.setup()
+        // Quattro neutrali a 0.68 m attorno a ciascun leader: oltre il raggio del giocatore
+        // (0.6), dentro quello dei bot (0.72). Il leader bot si muove nel passo, quindi basta
+        // che ne catturi almeno uno; il giocatore resta fermo.
+        val offsets = listOf(0.68f to 0f, -0.68f to 0f, 0f to 0.68f, 0f to -0.68f)
+        w.place(0, -30f); w.place(1, 30f)
+        offsets.forEachIndexed { k, (ox, oz) ->
+            w.place(2 + k, -30f + ox, oz)
+            w.place(6 + k, 30f + ox, oz)
+        }
+        w.step(dt)
+        assertTrue((2..5).all { w.owner[it] == CrowdWorld.NEUTRAL }, "il giocatore non deve catturare a 0.68 m")
+        assertTrue((6..9).any { w.owner[it] == 1 }, "il bot deve catturare a 0.68 m")
+    }
+
+    @Test
     fun `a pari numero non si ruba`() {
         val w = world(players = 2, entities = 6)
         w.setup(2 to 0, 3 to 1)

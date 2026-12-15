@@ -41,7 +41,7 @@ class BotController(private val world: CrowdWorld) {
             val dx = goalX[p] - x
             val dz = goalZ[p] - z
             val d = sqrt(dx * dx + dz * dz)
-            val speed = world.config.leaderSpeed * BOT_SPEED_FACTOR
+            val speed = world.config.leaderSpeed * BOT_SPEED_FACTOR * world.config.botBoost
             if (d > 0.05f) {
                 world.velX[p] = dx / d * speed
                 world.velZ[p] = dz / d * speed
@@ -144,13 +144,13 @@ class BotController(private val world: CrowdWorld) {
     }
 
     companion object {
-        const val REPLAN_SECONDS = 0.4f
+        const val REPLAN_SECONDS = 0.33f
         const val BOT_SPEED_FACTOR = 0.92f
-        const val FLEE_RADIUS = 14f
-        const val CHASE_RADIUS = 22f
+        const val FLEE_RADIUS = 11.2f
+        const val CHASE_RADIUS = 26.4f
         const val FLEE_DISTANCE = 14f
-        const val THREAT_RATIO = 1.15f
+        const val THREAT_RATIO = 1.38f
         const val PREY_RATIO = 1.15f
-        const val NEUTRAL_SAMPLES = 48
+        const val NEUTRAL_SAMPLES = 58
     }
 }

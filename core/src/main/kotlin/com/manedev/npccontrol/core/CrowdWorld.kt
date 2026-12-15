@@ -15,9 +15,9 @@ data class WorldConfig(
     val initialFollowers: Int = 5,
     val seed: Long = 1L,
     val durationSeconds: Float = 300f,
-    val leaderSpeed: Float = 6f,
-    val followerSpeed: Float = 7.5f,
-    val neutralSpeed: Float = 1.2f,
+    val leaderSpeed: Float = 7.2f,
+    val followerSpeed: Float = 9f,
+    val neutralSpeed: Float = 1.44f,
     val bodyRadius: Float = 0.28f,
     val captureRadius: Float = 0.6f,
     /** Ogni membro della folla più grande può rubare un avversario al massimo ogni [stealInterval] secondi. */
@@ -25,12 +25,18 @@ data class WorldConfig(
     val neutralRespawnPerSecond: Float = 6f,
     /** I neutrali ricompaiono finché sono meno di questa frazione di quelli iniziali. */
     val neutralTargetFraction: Float = 0.5f,
+    /**
+     * Vantaggio dei bot: moltiplica la velocità dei loro leader, la distanza a cui le loro
+     * folle catturano e rubano, e la frequenza dei loro furti. 1 = stesse regole del giocatore.
+     */
+    val botBoost: Float = 1.2f,
 ) {
     init {
         require(playerCount in 1..MAX_PLAYERS) { "playerCount deve essere tra 1 e $MAX_PLAYERS" }
         require(entityCount >= playerCount) { "entityCount deve essere >= playerCount" }
         require(maxEntities >= entityCount) { "maxEntities deve essere >= entityCount" }
         require(durationSeconds > 0f) { "durationSeconds deve essere > 0" }
+        require(botBoost > 0f) { "botBoost deve essere > 0" }
     }
 
     companion object {
@@ -257,8 +263,9 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         hash.rebuild(posX, posZ, count)
         val minDist = config.bodyRadius * 2f
         val minDist2 = minDist * minDist
-        val capture2 = config.captureRadius * config.captureRadius
-        val radius = maxOf(minDist, config.captureRadius)
+        val maxCapture = config.captureRadius * maxOf(1f, config.botBoost)
+        val maxCapture2 = maxCapture * maxCapture
+        val radius = maxOf(minDist, maxCapture)
         for (i in 0 until count) {
             val xi = posX[i]
             val zi = posZ[i]
@@ -267,7 +274,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
                     val dx = posX[j] - xi
                     val dz = posZ[j] - zi
                     val d2 = dx * dx + dz * dz
-                    if (d2 < capture2) interact(i, j)
+                    if (d2 < maxCapture2) interact(i, j, d2)
                     if (d2 < minDist2 && d2 > 1e-8f) {
                         val d = sqrt(d2)
                         val push = (minDist - d) / d
@@ -284,15 +291,21 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         }
     }
 
-    private fun interact(a: Int, b: Int) {
+    /** Distanza a cui le entità della folla [player] catturano e rubano. */
+    private fun reach2(player: Int): Float {
+        val r = if (player == 0) config.captureRadius else config.captureRadius * config.botBoost
+        return r * r
+    }
+
+    private fun interact(a: Int, b: Int, d2: Float) {
         val oa = owner[a]
         val ob = owner[b]
         if (oa == ob) return
         when {
-            oa == NEUTRAL -> convert(a, ob)
-            ob == NEUTRAL -> convert(b, oa)
-            crowdSize[oa] > crowdSize[ob] -> trySteal(attacker = a, victim = b)
-            crowdSize[ob] > crowdSize[oa] -> trySteal(attacker = b, victim = a)
+            oa == NEUTRAL -> if (d2 < reach2(ob)) convert(a, ob)
+            ob == NEUTRAL -> if (d2 < reach2(oa)) convert(b, oa)
+            crowdSize[oa] > crowdSize[ob] -> if (d2 < reach2(oa)) trySteal(attacker = a, victim = b)
+            crowdSize[ob] > crowdSize[oa] -> if (d2 < reach2(ob)) trySteal(attacker = b, victim = a)
             // pari numero: nessun furto
         }
     }
@@ -301,9 +314,11 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         if (stealCooldown[attacker] > 0f) return
         // Il leader si cattura solo quando è rimasto senza folla.
         if (isLeader(victim) && crowdSize[victim] > 1) return
-        convert(victim, owner[attacker])
-        stealCooldown[attacker] = config.stealInterval
-        stealCooldown[victim] = config.stealInterval
+        val thief = owner[attacker]
+        convert(victim, thief)
+        val interval = if (thief == 0) config.stealInterval else config.stealInterval / config.botBoost
+        stealCooldown[attacker] = interval
+        stealCooldown[victim] = interval
     }
 
     private fun convert(i: Int, newOwner: Int) {

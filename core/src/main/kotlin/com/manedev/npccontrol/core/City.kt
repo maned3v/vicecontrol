@@ -121,7 +121,7 @@ class CityLayout(
             val inset = 0.6f
             return Building(
                 minX + inset, minZ + inset, maxX - inset, maxZ - inset,
-                height = 4f + rnd.nextFloat() * 12f,
+                height = 3f + rnd.nextFloat() * 5f,
                 colorIndex = rnd.nextInt(PASTEL_COLORS),
             )
         }
