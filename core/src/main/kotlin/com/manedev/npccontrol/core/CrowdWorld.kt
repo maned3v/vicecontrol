@@ -11,7 +11,7 @@ data class WorldConfig(
     /** Entità presenti all'avvio (leader + seguaci + neutrali). */
     val entityCount: Int = 1000,
     /** Tetto massimo di entità, inclusi i neutrali che ricompaiono durante la partita. */
-    val maxEntities: Int = entityCount + entityCount / 4,
+    val maxEntities: Int = entityCount * 2,
     val initialFollowers: Int = 5,
     val seed: Long = 1L,
     val durationSeconds: Float = 300f,
@@ -25,6 +25,11 @@ data class WorldConfig(
     val neutralRespawnPerSecond: Float = 6f,
     /** I neutrali ricompaiono finché sono meno di questa frazione di quelli iniziali. */
     val neutralTargetFraction: Float = 0.5f,
+    /**
+     * Probabilità che un neutrale ricompaia vicino al leader di una folla in svantaggio
+     * (meno della metà della folla più grande), per permettere di recuperare.
+     */
+    val catchUpSpawnChance: Float = 0.6f,
     /** Comportamento e vantaggi dei bot (livello di difficoltà). */
     val bots: BotProfile = BotProfile.NORMAL,
 ) {
@@ -110,6 +115,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
 
     internal val rnd = Random(config.seed)
     private val hash = SpatialHash(city.halfSize, cellSize = 1f, capacity = capacity)
+    private val obstacleGrid = ObstacleGrid(city.obstacles, city.halfSize, margin = config.bodyRadius)
     private val wanderTimer = FloatArray(capacity)
     private val stealCooldown = FloatArray(capacity)
     private val neutralTarget: Int
@@ -341,7 +347,8 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         for (i in 0 until count) {
             var x = posX[i].coerceIn(-h, h)
             var z = posZ[i].coerceIn(-h, h)
-            for (b in city.buildings) {
+            for (k in obstacleGrid.near(x, z)) {
+                val b = obstacleGrid.obstacles[k]
                 val minX = b.minX - r
                 val maxX = b.maxX + r
                 val minZ = b.minZ - r
@@ -365,11 +372,26 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         }
     }
 
+    /**
+     * Moltiplicatore del respawn dei neutrali (1..3): cresce quando restano pochi giocatori
+     * e quando una sola folla possiede gran parte delle entità.
+     */
+    fun respawnMultiplier(): Float {
+        val living = alive.count { it }
+        val fewPlayers = if (playerCount > 1) 1f + (playerCount - living).toFloat() / (playerCount - 1) else 1f
+        val owned = crowdSize.sum().coerceAtLeast(1)
+        val dominance = crowdSize.max().toFloat() / owned
+        val dominant = 1f + max(0f, dominance - 0.3f) * 2.5f
+        return min(fewPlayers * dominant, 3f)
+    }
+
     private fun respawnNeutrals(dt: Float) {
-        respawnAccumulator += dt * config.neutralRespawnPerSecond
+        val multiplier = respawnMultiplier()
+        val target = (neutralTarget * multiplier).toInt()
+        respawnAccumulator += dt * config.neutralRespawnPerSecond * multiplier
         while (respawnAccumulator >= 1f) {
             respawnAccumulator -= 1f
-            if (count >= capacity || neutralCount >= neutralTarget) {
+            if (count >= capacity || neutralCount >= target) {
                 respawnAccumulator = 0f
                 return
             }
@@ -378,8 +400,36 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
             velX[i] = 0f; velZ[i] = 0f
             stealCooldown[i] = 0f
             wanderTimer[i] = rnd.nextFloat() * 2f
-            placeRandomFree(i)
+            if (rnd.nextFloat() >= config.catchUpSpawnChance || !placeNearUnderdog(i)) placeRandomFree(i)
         }
+    }
+
+    /** Posiziona l'entità a 6..18 m dal leader di una folla in svantaggio; false se non ce ne sono. */
+    private fun placeNearUnderdog(i: Int): Boolean {
+        val biggest = crowdSize.max()
+        var candidates = 0
+        for (p in 0 until playerCount) if (alive[p] && crowdSize[p] * 2 < biggest) candidates++
+        if (candidates == 0) return false
+        var pick = rnd.nextInt(candidates)
+        var leader = -1
+        for (p in 0 until playerCount) {
+            if (alive[p] && crowdSize[p] * 2 < biggest) {
+                if (pick == 0) { leader = p; break }
+                pick--
+            }
+        }
+        val h = city.halfSize - 1f
+        repeat(12) {
+            val a = rnd.nextFloat() * TWO_PI
+            val d = 6f + rnd.nextFloat() * 12f
+            val px = posX[leader] + kotlin.math.sin(a) * d
+            val pz = posZ[leader] + kotlin.math.cos(a) * d
+            if (px > -h && px < h && pz > -h && pz < h && !city.isBlocked(px, pz, config.bodyRadius)) {
+                posX[i] = px; posZ[i] = pz
+                return true
+            }
+        }
+        return false
     }
 
     private fun checkEnd() {

@@ -1,0 +1,19 @@
+// Oggetti di scena statici (auto, palme, sdraio, ombrelloni): un'unica mesh con il
+// colore per vertice, così tutti gli oggetti si disegnano con una sola draw call.
+material {
+    name : props,
+    shadingModel : lit,
+    requires : [
+        color
+    ],
+    culling : back
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = getColor();
+        material.roughness = 0.7;
+        material.metallic = 0.0;
+    }
+}

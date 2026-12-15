@@ -93,11 +93,13 @@ class GameRenderer(
 
     private val solidMaterial: Material
     private val characterMaterial: Material
+    private val propsMaterial: Material
     private val characterInstance: MaterialInstance
     private val solidInstances = HashMap<Int, MaterialInstance>()
 
     private val boxMesh: Mesh
     private val characterMesh: Mesh
+    private val propsMesh: Mesh
     private val staticEntities = ArrayList<Int>()
     private val characterEntity = EntityManager.get().create()
     private val sunEntity = EntityManager.get().create()
@@ -135,9 +137,11 @@ class GameRenderer(
         Logger.i(TAG, "Filament engine creato, backend=${engine.backend}")
         solidMaterial = loadMaterial("materials/solid.filamat")
         characterMaterial = loadMaterial("materials/character.filamat")
+        propsMaterial = loadMaterial("materials/props.filamat")
 
         boxMesh = Meshes.unitBox(engine)
         characterMesh = Meshes.character(engine)
+        propsMesh = PropMeshes.build(engine, city)
 
         dataTexture = Texture.Builder()
             .width(DATA_WIDTH)
@@ -172,6 +176,7 @@ class GameRenderer(
 
         buildSun()
         buildCity()
+        buildProps()
         buildCharacters()
 
         view.scene = scene
@@ -207,7 +212,7 @@ class GameRenderer(
             city,
             WorldConfig(
                 entityCount = n,
-                maxEntities = min(n + n / 4, MAX_ENTITIES),
+                maxEntities = min(n * 2, MAX_ENTITIES),
                 durationSeconds = durationSeconds,
                 seed = System.nanoTime(),
                 bots = BotProfile.of(difficulty),
@@ -249,8 +254,10 @@ class GameRenderer(
         engine.destroyMaterialInstance(characterInstance)
         engine.destroyMaterial(solidMaterial)
         engine.destroyMaterial(characterMaterial)
+        engine.destroyMaterial(propsMaterial)
         boxMesh.destroy(engine)
         characterMesh.destroy(engine)
+        propsMesh.destroy(engine)
         engine.destroyTexture(dataTexture)
         engine.destroySkybox(skybox)
         engine.destroyIndirectLight(indirectLight)
@@ -422,6 +429,22 @@ class GameRenderer(
         engine.transformManager.create(e, 0, m)
         scene.addEntity(e)
         staticEntities += e
+    }
+
+    /** Auto, palme, sdraio e ombrelloni: un'unica mesh, una sola draw call. */
+    private fun buildProps() {
+        val e = EntityManager.get().create()
+        RenderableManager.Builder(1)
+            .boundingBox(propsMesh.bounds)
+            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, propsMesh.vertexBuffer, propsMesh.indexBuffer, 0, propsMesh.indexCount)
+            .material(0, propsMaterial.defaultInstance)
+            .castShadows(true)
+            .receiveShadows(true)
+            .build(engine, e)
+        engine.transformManager.create(e, 0, floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f))
+        scene.addEntity(e)
+        staticEntities += e
+        Logger.i(TAG, "Oggetti di scena: ${city.props.size} (${propsMesh.indexCount / 3} triangoli)")
     }
 
     private fun buildCity() {

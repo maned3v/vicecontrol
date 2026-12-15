@@ -17,12 +17,17 @@ internal class MeshBuilder {
     private val positions = ArrayList<Float>()
     private val normals = ArrayList<Float>()
     private val indices = ArrayList<Int>()
+    private val colors = ArrayList<Float>()
+
+    /** Colore lineare RGBA applicato ai vertici successivi (usato solo da [buildColored]). */
+    var color: FloatArray = floatArrayOf(1f, 1f, 1f, 1f)
 
     val vertexCount get() = positions.size / 3
 
     fun vertex(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float): Int {
         positions += x; positions += y; positions += z
         normals += nx; normals += ny; normals += nz
+        colors += color[0]; colors += color[1]; colors += color[2]; colors += color[3]
         return vertexCount - 1
     }
 
@@ -35,8 +40,12 @@ internal class MeshBuilder {
         triangle(a, b, c); triangle(a, c, d)
     }
 
-    fun build(engine: Engine, bounds: Box): Mesh {
-        check(vertexCount <= 65535) { "troppi vertici per indici a 16 bit" }
+    fun build(engine: Engine, bounds: Box): Mesh = build(engine, bounds, withColors = false)
+
+    /** Come [build], con l'attributo COLOR per vertice (materiali che richiedono `color`). */
+    fun buildColored(engine: Engine, bounds: Box): Mesh = build(engine, bounds, withColors = true)
+
+    private fun build(engine: Engine, bounds: Box, withColors: Boolean): Mesh {
         val n = vertexCount
         val posBuf = directBuffer(n * 3 * 4)
         positions.forEach { posBuf.putFloat(it) }
@@ -59,22 +68,30 @@ internal class MeshBuilder {
         }
         tanBuf.flip()
 
-        val idxBuf = directBuffer(indices.size * 2)
-        indices.forEach { idxBuf.putShort(it.toShort()) }
+        val wide = n > 65535
+        val idxBuf = directBuffer(indices.size * if (wide) 4 else 2)
+        if (wide) indices.forEach { idxBuf.putInt(it) } else indices.forEach { idxBuf.putShort(it.toShort()) }
         idxBuf.flip()
 
-        val vb = VertexBuffer.Builder()
+        val vbBuilder = VertexBuffer.Builder()
             .vertexCount(n)
-            .bufferCount(2)
+            .bufferCount(if (withColors) 3 else 2)
             .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 12)
             .attribute(VertexBuffer.VertexAttribute.TANGENTS, 1, VertexBuffer.AttributeType.FLOAT4, 0, 16)
-            .build(engine)
+        if (withColors) vbBuilder.attribute(VertexBuffer.VertexAttribute.COLOR, 2, VertexBuffer.AttributeType.FLOAT4, 0, 16)
+        val vb = vbBuilder.build(engine)
         vb.setBufferAt(engine, 0, posBuf)
         vb.setBufferAt(engine, 1, tanBuf)
+        if (withColors) {
+            val colBuf = directBuffer(n * 4 * 4)
+            colors.forEach { colBuf.putFloat(it) }
+            colBuf.flip()
+            vb.setBufferAt(engine, 2, colBuf)
+        }
 
         val ib = IndexBuffer.Builder()
             .indexCount(indices.size)
-            .bufferType(IndexBuffer.Builder.IndexType.USHORT)
+            .bufferType(if (wide) IndexBuffer.Builder.IndexType.UINT else IndexBuffer.Builder.IndexType.USHORT)
             .build(engine)
         ib.setBuffer(engine, idxBuf)
         return Mesh(vb, ib, indices.size, bounds)

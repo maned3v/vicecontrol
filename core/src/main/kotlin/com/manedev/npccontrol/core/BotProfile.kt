@@ -29,15 +29,18 @@ data class BotProfile(
     }
 
     companion object {
-        /** I valori della prima versione: bot prudenti e lenti. */
+        // Tutti i livelli hanno il vantaggio dei bot ridotto del 10% rispetto alla taratura
+        // iniziale: velocità, cattura e inseguimento ×0.9, fuga ×1.1, soglia di minaccia ÷1.1.
+
+        /** Bot prudenti e un po' più lenti del giocatore. */
         val EASY = BotProfile(
-            speedBoost = 1f, eatBoost = 1f, chaseRadius = 22f, fleeRadius = 14f,
-            threatRatio = 1.15f, replanSeconds = 0.4f, neutralSamples = 48,
+            speedBoost = 0.9f, eatBoost = 0.9f, chaseRadius = 19.8f, fleeRadius = 15.4f,
+            threatRatio = 1.045f, replanSeconds = 0.4f, neutralSamples = 48,
         )
 
         val NORMAL = BotProfile(
-            speedBoost = 1.2f, eatBoost = 1.2f, chaseRadius = 26.4f, fleeRadius = 11.2f,
-            threatRatio = 1.38f, replanSeconds = 0.33f, neutralSamples = 58,
+            speedBoost = 1.08f, eatBoost = 1.08f, chaseRadius = 23.76f, fleeRadius = 12.32f,
+            threatRatio = 1.255f, replanSeconds = 0.33f, neutralSamples = 58,
         )
 
         /**
@@ -45,8 +48,8 @@ data class BotProfile(
          * bot si sfilaccerebbero; il vantaggio in più sta nel mangiare e nel cacciare.
          */
         val HARD = BotProfile(
-            speedBoost = 1.3f, eatBoost = 1.45f, chaseRadius = 32f, fleeRadius = 9f,
-            threatRatio = 1.65f, replanSeconds = 0.27f, neutralSamples = 70,
+            speedBoost = 1.17f, eatBoost = 1.305f, chaseRadius = 28.8f, fleeRadius = 9.9f,
+            threatRatio = 1.5f, replanSeconds = 0.27f, neutralSamples = 70,
         )
 
         fun of(difficulty: Difficulty): BotProfile = when (difficulty) {

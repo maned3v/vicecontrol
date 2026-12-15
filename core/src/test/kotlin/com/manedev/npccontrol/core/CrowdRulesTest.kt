@@ -62,18 +62,21 @@ class CrowdRulesTest {
     fun `le folle dei bot catturano da più lontano del giocatore`() {
         val w = world(players = 2, entities = 10)
         w.setup()
-        // Quattro neutrali a 0.68 m attorno a ciascun leader: oltre il raggio del giocatore
-        // (0.6), dentro quello dei bot (0.72). Il leader bot si muove nel passo, quindi basta
-        // che ne catturi almeno uno; il giocatore resta fermo.
-        val offsets = listOf(0.68f to 0f, -0.68f to 0f, 0f to 0.68f, 0f to -0.68f)
+        // Quattro neutrali attorno a ciascun leader, a metà strada tra il raggio del giocatore
+        // e quello dei bot. Il leader bot si muove nel passo, quindi basta che ne catturi
+        // almeno uno; il giocatore resta fermo.
+        val playerReach = w.config.captureRadius
+        val botReach = playerReach * w.config.bots.eatBoost
+        val r = (playerReach + botReach) / 2f
+        val offsets = listOf(r to 0f, -r to 0f, 0f to r, 0f to -r)
         w.place(0, -30f); w.place(1, 30f)
         offsets.forEachIndexed { k, (ox, oz) ->
             w.place(2 + k, -30f + ox, oz)
             w.place(6 + k, 30f + ox, oz)
         }
         w.step(dt)
-        assertTrue((2..5).all { w.owner[it] == CrowdWorld.NEUTRAL }, "il giocatore non deve catturare a 0.68 m")
-        assertTrue((6..9).any { w.owner[it] == 1 }, "il bot deve catturare a 0.68 m")
+        assertTrue((2..5).all { w.owner[it] == CrowdWorld.NEUTRAL }, "il giocatore non deve catturare a $r m")
+        assertTrue((6..9).any { w.owner[it] == 1 }, "il bot deve catturare a $r m")
     }
 
     @Test
@@ -81,7 +84,7 @@ class CrowdRulesTest {
         val w = world(players = 2, entities = 10, bots = BotProfile.EASY)
         w.setup()
         // Neutrali a 0.75 m: anche se il leader bot avanza di ~0.11 m verso uno di loro,
-        // resta oltre 0.6 m (raggio del giocatore); con il profilo normale (0.72) verrebbe catturato.
+        // resta oltre 0.6 m (raggio del giocatore) e quindi oltre quello dei bot facili (0.54).
         val offsets = listOf(0.75f to 0f, -0.75f to 0f, 0f to 0.75f, 0f to -0.75f)
         w.place(0, -30f); w.place(1, 30f)
         offsets.forEachIndexed { k, (ox, oz) -> w.place(6 + k, 30f + ox, oz) }
@@ -227,6 +230,38 @@ class CrowdRulesTest {
         assertTrue(w.neutralCount <= initialNeutrals)
         for (i in 0 until w.count) {
             assertFalse(city.isBlocked(w.posX[i], w.posZ[i], w.config.bodyRadius - 0.05f))
+        }
+    }
+
+    @Test
+    fun `il respawn accelera quando restano pochi giocatori o una folla domina`() {
+        val w = CrowdWorld(city, WorldConfig(entityCount = 400, seed = 8))
+        assertEquals(1f, w.respawnMultiplier(), 0.01f, "partita equilibrata")
+        // restano solo due giocatori
+        for (p in 2 until w.playerCount) { w.alive[p] = false; w.crowdSize[p] = 0 }
+        w.crowdSize[0] = 10; w.crowdSize[1] = 10
+        assertTrue(w.respawnMultiplier() > 1.8f, "pochi giocatori: ${w.respawnMultiplier()}")
+        // e uno dei due domina
+        w.crowdSize[1] = 200
+        assertEquals(3f, w.respawnMultiplier(), 0.01f, "tetto massimo")
+    }
+
+    @Test
+    fun `i neutrali ricompaiono vicino a chi è in svantaggio`() {
+        val cfg = WorldConfig(
+            playerCount = 2, entityCount = 60, maxEntities = 200, initialFollowers = 0,
+            neutralRespawnPerSecond = 30f, catchUpSpawnChance = 1f, seed = 6,
+        )
+        val w = CrowdWorld(city, cfg)
+        // il bot possiede tutti i neutrali: il giocatore umano è molto indietro
+        for (i in 2 until w.count) { w.owner[i] = 1; w.crowdSize[1]++ }
+        val before = w.count
+        repeat(30) { w.step(dt) }
+        assertTrue(w.count > before, "devono comparire nuovi neutrali")
+        for (i in before until w.count) {
+            if (w.owner[i] != CrowdWorld.NEUTRAL) continue
+            val d = kotlin.math.hypot(w.posX[i] - w.posX[0], w.posZ[i] - w.posZ[0])
+            assertTrue(d < 20f, "neutrale $i a $d m dal giocatore in svantaggio")
         }
     }
 

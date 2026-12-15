@@ -29,6 +29,19 @@ internal object Palette {
     const val SKY = 0xFFC9B0
     const val SUN = 0xFFE9D6
 
+    // Oggetti di scena: tinte pastello smorzate, in armonia con gli edifici.
+    val carPaints = intArrayOf(0xE9C6C6, 0xBFDCD4, 0xF2E3C2, 0xB9CBE4, 0xF4F1EC, 0xE7B49A)
+    const val GLASS = 0x3A4A5C
+    const val TIRE = 0x2B2B2E
+    const val HEADLIGHT = 0xFFF4D6
+    const val TAILLIGHT = 0xC4545A
+    const val PALM_TRUNK = 0x9C7B5B
+    const val PALM_LEAF = 0x5E9C5A
+    const val PALM_LEAF_LIGHT = 0x76B06A
+    const val COCONUT = 0x6B4A2E
+    const val LOUNGER_FRAME = 0xF4F1EC
+    val loungerCushions = intArrayOf(0x8FC1D4, 0xE9B7C4, 0xF2D7A0)
+
     fun linear(rgb: Int): FloatArray = floatArrayOf(
         toLinear((rgb shr 16) and 0xFF),
         toLinear((rgb shr 8) and 0xFF),
