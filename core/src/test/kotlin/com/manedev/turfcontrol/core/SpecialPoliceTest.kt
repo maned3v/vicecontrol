@@ -115,4 +115,15 @@ class SpecialPoliceTest {
         w.reputation[1] = -30f // inseguito dalla polizia ordinaria, non dal corpo speciale
         assertEquals(2, pc.chooseTarget(w.posX[2], w.posZ[2]))
     }
+
+    @Test
+    fun `il corpo speciale ha tanti agenti quanti la polizia ordinaria`() {
+        for (d in Difficulty.entries) {
+            val cfg = WorldConfig(entityCount = 250, bots = BotProfile.of(d))
+            assertEquals(cfg.policeSize, cfg.specialSize, "$d")
+            // anche la partita più piccola ha posto per tutti (8 leader + 2 corpi di polizia)
+            val w = CrowdWorld(city, cfg)
+            assertEquals(cfg.policeSize, w.specialPolice!!.size)
+        }
+    }
 }

@@ -42,8 +42,8 @@ data class WorldConfig(
     val policeGraceSeconds: Float = 30f,
     /** Agenti abbattuti che ricompaiono accanto al capo della polizia, al secondo. */
     val policeRespawnPerSecond: Float = 1f,
-    /** Agenti del corpo speciale (capo compreso); 0 = niente corpo speciale. */
-    val specialSize: Int = (policeSize + 1) / 2,
+    /** Agenti del corpo speciale (capo compreso): quanti la polizia ordinaria; 0 = disattivato. */
+    val specialSize: Int = policeSize,
     /** Reputazione a cui (o sotto cui) interviene il corpo speciale. */
     val specialThreshold: Float = -50f,
     /** Capacità di cattura del corpo speciale rispetto alla polizia ordinaria. */
