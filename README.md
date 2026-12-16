@@ -10,6 +10,25 @@ reputazione, polizia e corpo speciale, bottino da 1 milione di dollari, due modi
 (folla più numerosa o 667.000 $), classifica personale dei record. Renderer Filament con
 personaggi instanziati, ombre e oggetti di scena.
 
+## APK di prova
+
+`dist/TurfControl-test-v0.1.0.apk` è una build per provare il gioco su altri dispositivi:
+
+- ottimizzata come una release (R8, non debuggabile), firmata con la chiave di debug;
+- package `com.manedev.turfcontrol.benchmark`: si installa accanto alla versione di sviluppo;
+- Android 8.0 (API 26) o superiore, OpenGL ES 3.0; contiene le librerie per arm64, armv7, x86, x86_64;
+- lingue: inglese e italiano (segue la lingua del telefono).
+
+Installazione: copiare l'APK sul telefono e aprirlo (consentendo l'installazione da origini
+sconosciute), oppure con un cavo o il debug wireless:
+
+```bash
+adb install -r dist/TurfControl-test-v0.1.0.apk
+```
+
+Per rigenerarlo: `./gradlew :app:assembleBenchmark` e copiare
+`app/build/outputs/apk/benchmark/app-benchmark.apk` in `dist/`.
+
 ## Moduli
 
 | Modulo   | Contenuto |

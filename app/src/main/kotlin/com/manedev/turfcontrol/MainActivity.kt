@@ -72,6 +72,7 @@ import com.manedev.turfcontrol.render.PlayerScore
 import com.manedev.turfcontrol.render.Gang
 import com.manedev.turfcontrol.render.Gangs
 import java.util.Locale
+import kotlinx.coroutines.launch
 import androidx.core.content.edit
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -117,6 +118,7 @@ private val ENTITY_OPTIONS = intArrayOf(250, 500, 1000, 2000, 4000)
 private val DURATION_OPTIONS = intArrayOf(60, 180, 300, 600)
 private const val PREFS = "turfcontrol"
 private const val PREF_GANG = "gang"
+private const val PREF_ONBOARDING = "onboarding_seen"
 
 // --- Stile dell'interfaccia: superfici scure e sobrie, un solo accento tenue, niente gradienti.
 private object Ui {
@@ -387,6 +389,8 @@ private fun GameScreen() {
     var gangs by remember { mutableStateOf(Gangs.forMatch(playerGang, WorldConfig.MAX_PLAYERS)) }
     // Al primo avvio si sceglie la gang; poi il selettore si apre da "Cambia gang".
     var showGangPicker by remember { mutableStateOf(!prefs.contains(PREF_GANG)) }
+    // Al primo avvio la guida alle regole compare prima della scelta della gang.
+    var showOnboarding by remember { mutableStateOf(!prefs.getBoolean(PREF_ONBOARDING, false)) }
     var shadows by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
     var showRecords by remember { mutableStateOf(false) }
@@ -527,6 +531,7 @@ private fun GameScreen() {
                         onShadows = { shadows = it; renderer.setShadowsEnabled(it) },
                         onRestart = ::restart,
                         onChangeGang = { showGangPicker = true; showSettings = false },
+                        onHowTo = { showOnboarding = true; showSettings = false },
                     )
                 }
                 if (showRecords) {
@@ -559,11 +564,18 @@ private fun GameScreen() {
                     selected = playerGang,
                     current = difficulty,
                     onSelect = { playerGang = it },
+                    onHowTo = { showOnboarding = true },
                     onStart = { d ->
                         prefs.edit { putInt(PREF_GANG, playerGang) }
                         restart(d)
                     },
                 )
+            }
+            if (showOnboarding) {
+                OnboardingGuide(onDone = {
+                    prefs.edit { putBoolean(PREF_ONBOARDING, true) }
+                    showOnboarding = false
+                })
             }
         }
     }
@@ -571,7 +583,13 @@ private fun GameScreen() {
 
 /** Selettore della gang del giocatore, con avvio della partita al livello scelto. */
 @Composable
-private fun GangPicker(selected: Int, current: Difficulty, onSelect: (Int) -> Unit, onStart: (Difficulty) -> Unit) {
+private fun GangPicker(
+    selected: Int,
+    current: Difficulty,
+    onSelect: (Int) -> Unit,
+    onHowTo: () -> Unit,
+    onStart: (Difficulty) -> Unit,
+) {
     Box(
         Modifier.fillMaxSize().background(Ui.Scrim).pointerInput(Unit) { detectDragGestures { _, _ -> } },
         contentAlignment = Alignment.Center,
@@ -589,6 +607,7 @@ private fun GangPicker(selected: Int, current: Difficulty, onSelect: (Int) -> Un
                     Text(" " + words[1], color = Ui.Peach, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 }
             }
+
             SectionLabel(stringResource(R.string.pick_gang))
             val descriptions = stringArrayResource(R.array.gang_descriptions)
             Column(Modifier.fillMaxWidth().panel().padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -612,6 +631,7 @@ private fun GangPicker(selected: Int, current: Difficulty, onSelect: (Int) -> Un
                 }
             }
             NewMatchButtons(current, onStart)
+            UiButton(stringResource(R.string.howto_button), onClick = onHowTo)
         }
     }
 }
@@ -848,6 +868,7 @@ private fun SettingsPanel(
     onShadows: (Boolean) -> Unit,
     onRestart: (Difficulty) -> Unit,
     onChangeGang: () -> Unit,
+    onHowTo: () -> Unit,
 ) {
     val chipColors = FilterChipDefaults.filterChipColors(
         containerColor = Ui.SurfaceRaised,
@@ -893,8 +914,9 @@ private fun SettingsPanel(
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             NewMatchButtons(current, onRestart)
         }
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
             UiButton(stringResource(R.string.change_gang), onClick = onChangeGang)
+            UiButton(stringResource(R.string.howto_button), onClick = onHowTo)
         }
         Text(
             String.format(
@@ -1042,5 +1064,190 @@ private fun Joystick(onInput: (Float, Float) -> Unit) {
         val o = origin ?: return@Canvas
         drawCircle(Color.White.copy(alpha = 0.35f), radius = radiusPx, center = o, style = Stroke(width = 4f))
         drawCircle(Color.White.copy(alpha = 0.6f), radius = radiusPx * 0.35f, center = knob)
+    }
+}
+
+// ------------------------------------------------------------------ guida di onboarding
+
+/** Una scheda della guida: titolo, testo e disegno illustrativo. */
+private data class OnboardingPage(val title: Int, val text: Int, val art: OnboardingArt)
+
+private enum class OnboardingArt { GOAL, FIGHT, LOOT, POLICE, SPECIAL, CONTROLS }
+
+private val ONBOARDING_PAGES = listOf(
+    OnboardingPage(R.string.onb_goal_title, R.string.onb_goal_text, OnboardingArt.GOAL),
+    OnboardingPage(R.string.onb_fight_title, R.string.onb_fight_text, OnboardingArt.FIGHT),
+    OnboardingPage(R.string.onb_loot_title, R.string.onb_loot_text, OnboardingArt.LOOT),
+    OnboardingPage(R.string.onb_police_title, R.string.onb_police_text, OnboardingArt.POLICE),
+    OnboardingPage(R.string.onb_special_title, R.string.onb_special_text, OnboardingArt.SPECIAL),
+    OnboardingPage(R.string.onb_controls_title, R.string.onb_controls_text, OnboardingArt.CONTROLS),
+)
+
+/**
+ * Guida alle regole: schede da scorrere con un disegno ciascuna. Compare al primo avvio e si
+ * riapre da "Come si gioca". [onDone] viene chiamato alla fine o con "Salta".
+ */
+@Composable
+private fun OnboardingGuide(onDone: () -> Unit) {
+    val pager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { ONBOARDING_PAGES.size })
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val last = pager.currentPage == ONBOARDING_PAGES.lastIndex
+    Box(
+        Modifier.fillMaxSize().background(Ui.Scrim).pointerInput(Unit) { detectTapGestures { } },
+    ) {
+        Column(
+            Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel(stringResource(R.string.howto_button))
+                Spacer(Modifier.weight(1f))
+                if (!last) UiButton(stringResource(R.string.onb_skip), onClick = onDone, small = true)
+            }
+            androidx.compose.foundation.pager.HorizontalPager(
+                state = pager,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) { index ->
+                val page = ONBOARDING_PAGES[index]
+                Column(
+                    Modifier.fillMaxSize().padding(horizontal = 8.dp).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+                ) {
+                    Box(Modifier.panel().padding(16.dp)) {
+                        OnboardingArtView(page.art, Modifier.size(width = 240.dp, height = 150.dp))
+                    }
+                    Text(
+                        stringResource(page.title).uppercase(currentLocale()),
+                        color = Ui.Text,
+                        fontSize = 28.sp,
+                        lineHeight = 32.sp,
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Black,
+                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                    )
+                    Text(
+                        stringResource(page.text),
+                        color = Ui.TextMuted,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        textAlign = TextAlign.Center,
+                        style = LocalTextStyle.current.copy(shadow = null),
+                    )
+                }
+            }
+            // pallini di avanzamento
+            Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(ONBOARDING_PAGES.size) { i ->
+                    Box(
+                        Modifier
+                            .size(if (i == pager.currentPage) 10.dp else 8.dp)
+                            .background(if (i == pager.currentPage) Ui.Accent else Ui.TextFaint, CircleShape),
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (pager.currentPage > 0) {
+                    UiButton(
+                        stringResource(R.string.onb_back),
+                        onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
+                        modifier = Modifier.width(130.dp),
+                    )
+                }
+                UiButton(
+                    stringResource(if (last) R.string.onb_start else R.string.onb_next),
+                    onClick = { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+                    modifier = Modifier.width(130.dp),
+                    primary = true,
+                )
+            }
+        }
+    }
+}
+
+/** Disegni semplici delle schede, con i colori del gioco. */
+@Composable
+private fun OnboardingArtView(art: OnboardingArt, modifier: Modifier) {
+    val white = Color(0xFFF2F2F2)
+    val gangA = rgb(Gangs.byId(0).body)        // Neon Vipers
+    val gangAHead = rgb(Gangs.byId(0).head)
+    val gangB = rgb(Gangs.byId(4).body)        // Sunset Syndicate
+    val police = PoliceColor
+    val special = SpecialColor
+    val money = MoneyGreen
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        fun person(x: Float, y: Float, body: Color, head: Color = body, scale: Float = 1f) {
+            val r = h * 0.045f * scale
+            drawRoundRect(body, topLeft = Offset(x - r, y - r * 0.4f), size = androidx.compose.ui.geometry.Size(r * 2, r * 2.4f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
+            drawCircle(head, radius = r * 0.85f, center = Offset(x, y - r * 1.2f))
+        }
+        fun crowd(cx: Float, cy: Float, n: Int, body: Color, head: Color, spread: Float) {
+            for (k in 0 until n) {
+                val a = k * 2.4f
+                val d = spread * kotlin.math.sqrt((k + 1f) / n)
+                person(cx + kotlin.math.cos(a) * d, cy + kotlin.math.sin(a) * d * 0.6f, body, head)
+            }
+            person(cx, cy - h * 0.02f, body, head, scale = 1.6f) // capo più grande
+        }
+        fun arrow(from: Offset, to: Offset, color: Color) {
+            drawLine(color, from, to, strokeWidth = h * 0.03f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            val dir = (to - from) / (to - from).getDistance()
+            val n = Offset(-dir.y, dir.x)
+            val head = androidx.compose.ui.graphics.Path().apply {
+                moveTo(to.x + dir.x * h * 0.05f, to.y + dir.y * h * 0.05f)
+                lineTo(to.x - dir.x * h * 0.04f + n.x * h * 0.05f, to.y - dir.y * h * 0.04f + n.y * h * 0.05f)
+                lineTo(to.x - dir.x * h * 0.04f - n.x * h * 0.05f, to.y - dir.y * h * 0.04f - n.y * h * 0.05f)
+                close()
+            }
+            drawPath(head, color)
+        }
+        when (art) {
+            OnboardingArt.GOAL -> {
+                listOf(0.12f to 0.3f, 0.2f to 0.75f, 0.85f to 0.25f, 0.9f to 0.7f, 0.7f to 0.85f, 0.32f to 0.2f)
+                    .forEach { (x, y) -> person(w * x, h * y, white) }
+                crowd(w * 0.5f, h * 0.55f, 9, gangA, gangAHead, h * 0.16f)
+                arrow(Offset(w * 0.32f, h * 0.62f), Offset(w * 0.22f, h * 0.72f), Ui.TextMuted)
+            }
+            OnboardingArt.FIGHT -> {
+                crowd(w * 0.28f, h * 0.55f, 14, gangA, gangAHead, h * 0.22f)
+                crowd(w * 0.8f, h * 0.55f, 4, gangB, gangB, h * 0.1f)
+                arrow(Offset(w * 0.68f, h * 0.55f), Offset(w * 0.5f, h * 0.55f), Ui.TextMuted)
+            }
+            OnboardingArt.LOOT -> {
+                // auto con fascio verde e mazzetta
+                drawRoundRect(Color(0xFFE9C6C6), topLeft = Offset(w * 0.3f, h * 0.55f), size = androidx.compose.ui.geometry.Size(w * 0.4f, h * 0.22f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * 0.04f, h * 0.04f))
+                drawRoundRect(Color(0xFF3A4A5C), topLeft = Offset(w * 0.38f, h * 0.45f), size = androidx.compose.ui.geometry.Size(w * 0.24f, h * 0.12f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * 0.03f, h * 0.03f))
+                drawRect(money.copy(alpha = 0.6f), topLeft = Offset(w * 0.49f, h * 0.02f), size = androidx.compose.ui.geometry.Size(w * 0.02f, h * 0.45f))
+                drawRect(money, topLeft = Offset(w * 0.43f, h * 0.18f), size = androidx.compose.ui.geometry.Size(w * 0.14f, h * 0.1f))
+                person(w * 0.15f, h * 0.8f, gangA, gangAHead, 1.4f)
+                arrow(Offset(w * 0.2f, h * 0.72f), Offset(w * 0.28f, h * 0.66f), Ui.TextMuted)
+            }
+            OnboardingArt.POLICE -> {
+                crowd(w * 0.7f, h * 0.55f, 8, gangB, gangB, h * 0.15f)
+                for (k in 0 until 5) person(w * (0.12f + (k % 3) * 0.08f), h * (0.45f + (k / 3) * 0.2f), police, Color(0xFF93C5FD))
+                person(w * 0.3f, h * 0.55f, police, Color(0xFF93C5FD), 1.6f)
+                drawRect(Color(0xFFFF2D2D), topLeft = Offset(w * 0.3f - h * 0.05f, h * 0.34f), size = androidx.compose.ui.geometry.Size(h * 0.05f, h * 0.03f))
+                drawRect(Color(0xFF2D6BFF), topLeft = Offset(w * 0.3f, h * 0.34f), size = androidx.compose.ui.geometry.Size(h * 0.05f, h * 0.03f))
+                arrow(Offset(w * 0.38f, h * 0.55f), Offset(w * 0.52f, h * 0.55f), Ui.TextMuted)
+            }
+            OnboardingArt.SPECIAL -> {
+                crowd(w * 0.5f, h * 0.55f, 22, gangA, gangAHead, h * 0.25f)
+                listOf(0.08f to 0.3f, 0.1f to 0.75f, 0.9f to 0.3f, 0.92f to 0.72f, 0.5f to 0.1f).forEach { (x, y) ->
+                    person(w * x, h * y, special, Color(0xFF0A0A12), 1.1f)
+                }
+            }
+            OnboardingArt.CONTROLS -> {
+                val c = Offset(w * 0.5f, h * 0.55f)
+                drawCircle(Ui.TextMuted, radius = h * 0.3f, center = c, style = Stroke(width = h * 0.02f))
+                drawCircle(Ui.Text.copy(alpha = 0.7f), radius = h * 0.11f, center = c + Offset(h * 0.16f, -h * 0.08f))
+                arrow(c, c + Offset(h * 0.12f, -h * 0.06f), Ui.Accent)
+                person(w * 0.15f, h * 0.7f, gangA, gangAHead, 1.6f)
+            }
+        }
     }
 }

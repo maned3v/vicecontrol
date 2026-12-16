@@ -68,4 +68,22 @@
         <item>Unpredictable crew of muscle cars and fast raids.</item>
         <item>Outlaws of the islands and ocean bridges.</item>
     </string-array>
+    <!-- Guida di onboarding -->
+    <string name="howto_button">How to play</string>
+    <string name="onb_skip">Skip</string>
+    <string name="onb_back">Back</string>
+    <string name="onb_next">Next</string>
+    <string name="onb_start">Let\'s play</string>
+    <string name="onb_goal_title">Take over the turf</string>
+    <string name="onb_goal_text">You lead a gang. Touch the white people to recruit them into your crowd. You win if you have the biggest crowd when time runs out, if you are the last gang standing, or if you collect $667K.</string>
+    <string name="onb_fight_title">Bigger eats smaller</string>
+    <string name="onb_fight_text">When two crowds touch, the bigger one steals members from the smaller one. A rival leader can only be captured once they have no followers left: their gang is eliminated and you inherit their money. Leaders are the big figures.</string>
+    <string name="onb_loot_title">Grab the cash</string>
+    <string name="onb_loot_text">Some cars and beach umbrellas hide money, marked by a green beam. The first gang to reach them takes it all. There is $1M in play and it never comes back.</string>
+    <string name="onb_police_title">Mind your reputation</string>
+    <string name="onb_police_text">Recruiting people makes you good; stealing from other gangs makes you bad. After one minute the police (blue, with a flashing light) hunts bad gangs and arrests the same share of members from every gang it catches. Huge gangs can fight back.</string>
+    <string name="onb_special_title">The special unit</string>
+    <string name="onb_special_text">If a gang grows bigger than all the others combined, a dark blue special unit is sent after it, and only it, to rebalance the match. It leaves when that gang shrinks back.</string>
+    <string name="onb_controls_title">Controls</string>
+    <string name="onb_controls_text">Drag anywhere on the screen to move your leader: your crowd follows. Use Reset to start over, Options for match settings and Records for your best scores.</string>
 </resources>

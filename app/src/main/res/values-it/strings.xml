@@ -66,4 +66,22 @@
         <item>Banda imprevedibile di muscle car e assalti veloci.</item>
         <item>Fuorilegge delle isole e dei ponti sull\'oceano.</item>
     </string-array>
+    <!-- Guida di onboarding -->
+    <string name="howto_button">Come si gioca</string>
+    <string name="onb_skip">Salta</string>
+    <string name="onb_back">Indietro</string>
+    <string name="onb_next">Avanti</string>
+    <string name="onb_start">Giochiamo</string>
+    <string name="onb_goal_title">Conquista il territorio</string>
+    <string name="onb_goal_text">Guidi una gang. Tocca le persone bianche per arruolarle nella tua folla. Vinci se allo scadere del tempo hai la folla più numerosa, se resti l\'ultima gang in gioco o se raccogli 667K €.</string>
+    <string name="onb_fight_title">Il più grande mangia il più piccolo</string>
+    <string name="onb_fight_text">Quando due folle si toccano, la più numerosa ruba membri alla più piccola. Un capo rivale si cattura solo quando è rimasto senza seguaci: la sua gang è eliminata e ne erediti il denaro. I capi sono le figure più grandi.</string>
+    <string name="onb_loot_title">Prendi il bottino</string>
+    <string name="onb_loot_text">Alcune auto e alcuni ombrelloni nascondono denaro, segnalato da un fascio verde. La prima gang che li raggiunge prende tutto. In gioco c\'è 1 milione e non ricompare mai.</string>
+    <string name="onb_police_title">Attento alla reputazione</string>
+    <string name="onb_police_text">Arruolare persone ti rende buono, rubare alle altre gang ti rende cattivo. Dopo un minuto la polizia (blu, con il lampeggiante) dà la caccia alle gang cattive e arresta la stessa percentuale di membri a ogni gang che raggiunge. Le gang enormi possono reagire.</string>
+    <string name="onb_special_title">Il corpo speciale</string>
+    <string name="onb_special_text">Se una gang diventa più numerosa di tutte le altre insieme, un corpo speciale blu scuro viene mandato contro di lei, e solo contro di lei, per riequilibrare la partita. Se ne va quando quella gang torna a ridursi.</string>
+    <string name="onb_controls_title">Comandi</string>
+    <string name="onb_controls_text">Trascina il dito in qualsiasi punto dello schermo per muovere il tuo capo: la folla lo segue. Usa Reset per ricominciare, Opzioni per le impostazioni della partita e Record per i tuoi migliori punteggi.</string>
 </resources>
