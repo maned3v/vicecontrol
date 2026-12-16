@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Testi dell'interfaccia in italiano. -->
+<resources>
+    <string name="difficulty_easy">Facile</string>
+    <string name="difficulty_normal">Normale</string>
+    <string name="difficulty_hard">Difficile</string>
+
+    <!-- HUD -->
+    <string name="hud_police_in">POLIZIA TRA %1$s</string>
+    <string name="btn_reset">Reset</string>
+    <string name="btn_options">Opzioni</string>
+    <string name="btn_close">Chiudi</string>
+    <string name="btn_records">Record</string>
+    <string name="warn_police">Polizia alle calcagna</string>
+    <string name="warn_special">Speciale alle calcagna</string>
+    <string name="row_police">Polizia</string>
+    <string name="row_police_retreat">Polizia · ritirata</string>
+    <string name="row_special">Corpo speciale</string>
+    <string name="money_footer">A terra %1$s · vinci a %2$s</string>
+    <!-- In italiano i bottini sono in euro, con il simbolo dopo l'importo. -->
+    <string name="currency_format">%1$s €</string>
+
+    <!-- Selettore della gang -->
+    <string name="pick_gang">Scegli la tua gang</string>
+    <string name="change_gang">Cambia gang</string>
+    <string name="new_match">Nuova partita</string>
+
+    <!-- Opzioni -->
+    <string name="settings_entities">Entità iniziali</string>
+    <string name="settings_duration">Durata</string>
+    <string name="settings_shadows">Ombre</string>
+
+    <!-- Record -->
+    <string name="records_title">I tuoi record</string>
+    <string name="records_empty">Nessuna partita ancora conclusa.</string>
+    <string name="col_points">Punti</string>
+    <string name="col_level">Livello</string>
+    <string name="col_result">Esito</string>
+    <string name="col_date">Data</string>
+    <string name="result_won">Vinta</string>
+
+    <!-- Fine partita -->
+    <string name="res_eliminated">Sei stato eliminato</string>
+    <string name="res_tie">Pareggio al primo posto</string>
+    <string name="res_won">Hai vinto</string>
+    <string name="res_other_won">Ha vinto %1$s</string>
+    <string name="sub_timeout">Tempo scaduto</string>
+    <string name="sub_last_standing">Hai assorbito tutte le altre folle</string>
+    <string name="sub_eliminated">La tua folla è stata assorbita</string>
+    <string name="sub_money_you">Hai raccolto i 2/3 del denaro</string>
+    <string name="sub_money_other">Ha raccolto i 2/3 del denaro</string>
+    <string name="label_score">Punteggio</string>
+    <string name="label_money">Denaro</string>
+    <string name="new_record">Nuovo record · %1$d° posto</string>
+
+    <!-- Descrizioni delle gang, nell'ordine degli id (0..9) -->
+    <string-array name="gang_descriptions">
+        <item>Locali notturni e corse clandestine sul lungomare.</item>
+        <item>Banda di strada dei quartieri residenziali con le palme.</item>
+        <item>Contrabbandieri delle paludi, grezzi e aggressivi.</item>
+        <item>Trafficanti del porto e dei motoscafi veloci.</item>
+        <item>Criminali eleganti che controllano hotel e casinò.</item>
+        <item>Club di motociclisti delle strade costiere e dei ponti.</item>
+        <item>Banda giovanile di periferia: graffiti, cross e caos.</item>
+        <item>Racket dei moli e dei container.</item>
+        <item>Banda imprevedibile di muscle car e assalti veloci.</item>
+        <item>Fuorilegge delle isole e dei ponti sull\'oceano.</item>
+    </string-array>
+</resources>

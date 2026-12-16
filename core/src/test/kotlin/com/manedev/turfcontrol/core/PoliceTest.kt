@@ -37,6 +37,16 @@ class PoliceTest {
     }
 
     private fun CrowdWorld.place(i: Int, x: Float, z: Float = 0f) { posX[i] = x; posZ[i] = z }
+
+    /** Abbatte gli agenti indicati come farebbe una gang grande (per costruire le scene). */
+    private fun CrowdWorld.forceDown(agents: IntRange) {
+        val f = regularPolice!!
+        for (a in agents) {
+            owner[a] = CrowdWorld.POLICE_DOWN
+            f.downCount++
+        }
+    }
+
     private fun CrowdWorld.policeCount() = owner.take(count).count { it == CrowdWorld.POLICE }
 
     @Test
@@ -63,9 +73,9 @@ class PoliceTest {
         w.setup(10 to 1, 11 to 1, 12 to 1)
         w.reputation[1] = -5f
         w.place(0, -40f); w.place(1, 30f); w.place(11, 31f); w.place(12, 29f)
-        w.place(2, 0f) // leader della polizia
-        w.place(10, 0.9f) // entro il raggio d'arresto (circa 1.3 m), oltre quello di cattura
-        w.step(dt)
+        // gli arresti maturano nel tempo: il membro resta a contatto con il capo della polizia per 1.2 s,
+        // entro il raggio d'arresto (circa 1.3 m) ma oltre quello di cattura
+        repeat(72) { w.place(2, 0f); if (w.owner[10] == 1) w.place(10, 0.9f); w.step(dt) }
         assertEquals(CrowdWorld.DESTROYED, w.owner[10])
         assertEquals(3, w.crowdSize[1])
         assertEquals(1, w.destroyedCount)
@@ -104,8 +114,8 @@ class PoliceTest {
         w.reputation[2] = -1f
         w.place(0, -40f); w.place(12, -41f); w.place(13, -39f)
         w.place(1, 40f, 40f); w.place(14, 41f, 40f); w.place(15, 39f, 40f)
-        w.place(3, 0f); w.place(2, 0.5f) // agente 3 accanto al leader del giocatore 2
-        w.step(dt)
+        // agente 3 accanto al leader del giocatore 2 per 1.2 s
+        repeat(72) { w.place(3, 0f); if (w.alive[2]) w.place(2, 0.5f); w.step(dt) }
         assertFalse(w.alive[2])
         assertEquals(CrowdWorld.DESTROYED, w.owner[2])
         assertEquals(listOf(2), w.eliminationOrder)
@@ -148,30 +158,33 @@ class PoliceTest {
     }
 
     @Test
-    fun `la probabilità di abbattere agenti cresce con la gang`() {
-        val w = world(police = 10, entities = 40)
-        w.crowdSize[0] = 10; assertEquals(0f, w.policeHitChance(0), "pari agli agenti: nessun effetto")
-        w.crowdSize[0] = 15; assertEquals(0.5f, w.policeHitChance(0), 1e-4f)
-        w.crowdSize[0] = 20; assertEquals(1f, w.policeHitChance(0), 1e-4f)
-        w.crowdSize[0] = 80; assertEquals(1f, w.policeHitChance(0), 1e-4f)
-        assertFalse(w.canFightPolice(1).also { w.crowdSize[1] = 3 })
+    fun `la probabilità di colpire gli agenti cresce con la gang ma resta bassa`() {
+        val w = world(police = 10, entities = 70)
+        w.crowdSize[0] = 15; assertEquals(0f, w.policeHitChance(0), "1.5 volte gli agenti: ancora nessun effetto")
+        w.crowdSize[0] = 30; assertEquals(0.06f, w.policeHitChance(0), 1e-4f)
+        w.crowdSize[0] = 45; assertEquals(CrowdWorld.POLICE_MAX_HIT_CHANCE, w.policeHitChance(0), 1e-4f)
+        w.crowdSize[0] = 200; assertEquals(CrowdWorld.POLICE_MAX_HIT_CHANCE, w.policeHitChance(0), 1e-4f)
+        w.crowdSize[1] = 12; assertFalse(w.canFightPolice(1))
     }
 
     @Test
-    fun `una gang grande abbatte gli agenti ma mai il capo`() {
-        val w = world(police = 3, entities = 30)
-        // gang 0 con 12 membri: il doppio degli agenti (3) è superato, probabilità 1
-        w.setup(*(10..20).map { it to 0 }.toTypedArray())
-        w.place(1, 40f, 40f)
-        w.place(0, -30f)
-        // due membri accanto a un agente e al capo
-        w.place(3, 5f); w.place(10, 5.4f)
-        w.place(2, 10f); w.place(11, 10.4f)
-        w.velX.fill(0f); w.velZ.fill(0f)
-        w.step(dt)
-        assertEquals(CrowdWorld.POLICE_DOWN, w.owner[3], "agente abbattuto")
-        assertEquals(CrowdWorld.POLICE, w.owner[2], "il capo non muore mai")
-        assertEquals(2, w.policeActive)
+    fun `una gang enorme abbatte gli agenti dopo piu colpi ma mai il capo`() {
+        val w = world(police = 3, entities = 40)
+        // gang 0 enorme (30 membri, 10 volte gli agenti): probabilità massima per ogni colpo
+        w.setup(*(10..38).map { it to 0 }.toTypedArray())
+        w.place(1, 40f, 40f); w.place(0, -30f)
+        var firstDown = -1
+        for (step in 0 until 60 * 60) {
+            // due membri sempre a contatto con un agente e con il capo
+            w.place(3, 5f); w.place(10, 5.4f); w.place(2, 10f); w.place(11, 10.4f)
+            w.step(dt)
+            if (w.owner[3] == CrowdWorld.POLICE_DOWN && firstDown < 0) firstDown = step
+            assertEquals(CrowdWorld.POLICE, w.owner[2], "il capo non muore mai")
+            if (firstDown >= 0) break
+        }
+        assertTrue(firstDown >= 0, "l'agente deve cadere entro un minuto di contatto")
+        // servono almeno 3 colpi a 1.2 s l'uno: non prima di 2.4 s
+        assertTrue(firstDown >= (2 * 1.2f / dt).toInt(), "l'agente è caduto troppo presto: passo $firstDown")
     }
 
     @Test
@@ -185,30 +198,25 @@ class PoliceTest {
     }
 
     @Test
-    fun `gli agenti abbattuti ricompaiono uno al secondo accanto al capo`() {
-        val w = world(police = 4, entities = 40)
-        w.setup(*(10..30).map { it to 0 }.toTypedArray())
-        w.place(1, 40f, 40f); w.place(0, -30f)
-        // abbatte i tre agenti (non il capo)
-        repeat(3) { k -> w.place(3 + k, 5f + k * 5f); w.place(10 + k, 5.4f + k * 5f) }
-        w.velX.fill(0f); w.velZ.fill(0f)
-        w.step(dt)
-        assertEquals(3, w.policeDown)
-        // da qui in poi niente più contatti: le gang vanno lontano
-        for (i in 10..30) w.place(i, -50f + (i % 5), -50f)
-        repeat(60) { w.step(dt) } // circa 1 secondo
-        assertEquals(2, w.policeDown, "dopo un secondo ne torna uno")
-        repeat(130) { w.step(dt) }
+    fun `gli agenti abbattuti ricompaiono due al secondo accanto al capo`() {
+        val w = world(police = 5, entities = 30)
+        w.setup()
+        w.place(0, -50f, -50f); w.place(1, 50f, 50f)
+        w.forceDown(3..6) // quattro agenti abbattuti
+        assertEquals(4, w.policeDown)
+        repeat(30) { w.step(dt) } // mezzo secondo
+        assertEquals(3, w.policeDown, "dopo mezzo secondo ne torna uno")
+        repeat(90) { w.step(dt) }
         assertEquals(0, w.policeDown)
         val leader = w.policeLeader
-        for (a in leader + 1 until leader + 4) {
+        for (a in leader + 1 until leader + 5) {
             val d = kotlin.math.hypot(w.posX[a] - w.posX[leader], w.posZ[a] - w.posZ[leader])
             assertTrue(d < 12f, "agente $a ricomparso lontano dal capo: $d m")
         }
     }
 
     @Test
-    fun `in minoranza la polizia si ritira allontanandosi dalla gang`() {
+    fun `la polizia attacca anche una gang più numerosa`() {
         val w = world(police = 3, entities = 30)
         w.setup(*(10..20).map { it to 0 }.toTypedArray()) // gang 0 con 12 membri > 3 agenti
         w.reputation[0] = -20f
@@ -217,9 +225,27 @@ class PoliceTest {
         w.place(0, 10f); for (i in 10..20) w.place(i, 10f + (i - 10) * 0.3f, 1f)
         w.place(1, -40f, 40f)
         pc.update(1f)
+        assertFalse(pc.retreating, "con gli agenti al completo non indietreggia")
+        assertEquals(0, pc.target, "insegue la gang cattiva")
+        assertTrue(w.velX[2] > 0f, "va verso la gang (che è a +X)")
+    }
+
+    @Test
+    fun `decimata la polizia si ritira allontanandosi dalla gang`() {
+        val w = world(police = 10, entities = 40)
+        w.setup(*(20..39).map { it to 0 }.toTypedArray()) // gang 0 con 21 membri
+        w.reputation[0] = -20f
+        val pc = PoliceController(w)
+        assertEquals(2, pc.retreatThreshold)
+        w.place(2, 0f)
+        w.place(0, 10f); for (i in 20..39) w.place(i, 10f + (i - 20) * 0.3f, 1f)
+        w.place(1, -40f, 40f)
+        // otto agenti su dieci abbattuti: restano il capo e un agente
+        w.forceDown(3..10)
+        pc.update(1f)
         assertTrue(pc.retreating)
-        assertEquals(-1, pc.target, "in ritirata non insegue nessuno")
-        assertTrue(w.velX[2] < 0f, "si allontana dalla gang (che è a +X)")
+        assertEquals(-1, pc.target)
+        assertTrue(w.velX[2] < 0f, "scappa dalla gang (che è a +X)")
     }
 
     @Test
@@ -242,20 +268,66 @@ class PoliceTest {
         val pc = PoliceController(w)
         w.place(1, 40f, 40f); w.place(0, 8f)
         w.place(2, 0f)
-        // la gang abbatte i tre agenti
-        repeat(3) { k -> w.place(3 + k, 4f + k * 1.5f, 3f); w.place(10 + k, 4.4f + k * 1.5f, 3f) }
-        w.velX.fill(0f); w.velZ.fill(0f)
-        w.step(dt)
-        assertEquals(3, w.policeDown)
+        w.forceDown(3..5) // resta solo il capo
         pc.update(1f)
-        assertTrue(pc.retreating, "in minoranza: ritirata")
+        assertTrue(pc.retreating, "decimata: ritirata")
         // la gang si allontana: la polizia resta in ritirata finché non è al completo
         w.place(0, -50f, -50f); for (i in 10..30) w.place(i, -50f + (i % 5), -50f)
         pc.update(1f)
         assertTrue(pc.retreating, "non ancora raggruppata")
-        repeat(60 * 4) { w.step(dt) } // gli agenti tornano (1 al secondo)
+        repeat(60 * 3) { w.step(dt) } // gli agenti tornano (2 al secondo)
         assertEquals(0, w.policeDown)
         pc.update(1f)
         assertFalse(pc.retreating, "raggruppata: torna a cacciare")
+    }
+
+
+    @Test
+    fun `gli arresti sono proporzionali alla dimensione della gang`() {
+        // due gang cattive, una grande (100) e una piccola (10), ciascuna a contatto con un agente.
+        // La polizia ha 70 agenti: la gang grande resta sotto la soglia per abbatterli (1.5 x 70).
+        val w = CrowdWorld(city, WorldConfig(
+            playerCount = 2, entityCount = 190, maxEntities = 190, initialFollowers = 0,
+            neutralRespawnPerSecond = 0f, seed = 4, policeSize = 70, specialSize = 0,
+            policeGraceSeconds = 0f, lootEnabled = false,
+        ))
+        var big = 0; var small = 0
+        for (i in 72 until w.count) {
+            when {
+                big < 99 -> { w.owner[i] = 0; big++ }
+                small < 9 -> { w.owner[i] = 1; small++ }
+            }
+        }
+        w.crowdSize[0] = 100; w.crowdSize[1] = 10
+        w.reputation[0] = -10f; w.reputation[1] = -10f
+        val bigMembers = (72 until w.count).filter { w.owner[it] == 0 }
+        val smallMembers = (72 until w.count).filter { w.owner[it] == 1 }
+        val seconds = 2f
+        repeat((seconds / dt).toInt()) {
+            // agente 3 nella gang grande, agente 4 nella piccola; i membri restano attorno a loro
+            w.place(3, -20f); w.place(4, 20f)
+            bigMembers.forEachIndexed { k, i -> if (w.owner[i] == 0) w.place(i, -20f + (k % 3 - 1) * 0.5f, (k / 3 % 3 - 1) * 0.5f) }
+            smallMembers.forEachIndexed { k, i -> if (w.owner[i] == 1) w.place(i, 20f + (k % 3 - 1) * 0.5f, (k / 3 % 3 - 1) * 0.5f) }
+            w.place(0, -40f, 40f); w.place(1, 40f, 40f)
+            w.step(dt)
+        }
+        val bigLost = 100 - w.crowdSize[0]
+        val smallLost = 10 - w.crowdSize[1]
+        // grande: circa 4% al secondo -> ~8 in 2 s; piccola: almeno 1 al secondo -> ~2 in 2 s
+        assertTrue(bigLost in 6..10, "la gang grande ha perso $bigLost membri")
+        assertTrue(smallLost in 1..3, "la gang piccola ha perso $smallLost membri")
+    }
+
+    @Test
+    fun `la polizia ordinaria non arresta nei primi 60 secondi`() {
+        val w = CrowdWorld(city, WorldConfig(
+            playerCount = 2, entityCount = 20, maxEntities = 20, initialFollowers = 0,
+            neutralRespawnPerSecond = 0f, seed = 4, policeSize = 3, specialSize = 0, lootEnabled = false,
+        ))
+        assertEquals(60f, w.config.policeGraceSeconds)
+        w.setup(10 to 1, 11 to 1)
+        w.reputation[1] = -30f
+        repeat(120) { w.place(2, 0f); w.place(10, 0.5f); w.step(dt) }
+        assertEquals(1, w.owner[10], "durante la tregua nessun arresto")
     }
 }

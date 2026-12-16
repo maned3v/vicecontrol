@@ -7,7 +7,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 data class WorldConfig(
-    val playerCount: Int = 8,
+    val playerCount: Int = MAX_PLAYERS,
     /** Entità presenti all'avvio (leader + seguaci + neutrali). */
     val entityCount: Int = 1000,
     /** Tetto massimo di entità, inclusi i neutrali che ricompaiono durante la partita. */
@@ -39,13 +39,23 @@ data class WorldConfig(
     val reputationPerSteal: Float = -3f,
     val reputationPerElimination: Float = -10f,
     /** Secondi iniziali in cui la polizia è inoffensiva (non insegue e non arresta). */
-    val policeGraceSeconds: Float = 30f,
+    val policeGraceSeconds: Float = 60f,
+    /**
+     * Arresti proporzionali: ogni gang a contatto con un corpo di polizia perde questa frazione dei
+     * propri membri al secondo (almeno [policeMinArrestsPerSecond]); il corpo speciale x specialBonus.
+     */
+    val policeArrestFractionPerSecond: Float = 0.04f,
+    val policeMinArrestsPerSecond: Float = 1f,
     /** Agenti abbattuti che ricompaiono accanto al capo della polizia, al secondo. */
-    val policeRespawnPerSecond: Float = 1f,
+    val policeRespawnPerSecond: Float = 2f,
+    /** Colpi andati a segno necessari per abbattere un agente. */
+    val policeAgentHits: Int = 3,
+    /** Secondi tra due tentativi di colpire un agente, per ciascun membro di una gang. */
+    val policeHitInterval: Float = 1.2f,
     /** Agenti del corpo speciale (capo compreso): quanti la polizia ordinaria; 0 = disattivato. */
     val specialSize: Int = policeSize,
-    /** Reputazione a cui (o sotto cui) interviene il corpo speciale. */
-    val specialThreshold: Float = -50f,
+    /** Il corpo speciale si ritira quando la gang dominante scende sotto questa frazione delle altre. */
+    val specialRetreatRatio: Float = 0.85f,
     /** Capacità di cattura del corpo speciale rispetto alla polizia ordinaria. */
     val specialBonus: Float = 1.25f,
     /** Bottino in denaro (1 milione fisso) su auto, ombrelloni e gang. */
@@ -63,7 +73,7 @@ data class WorldConfig(
     }
 
     companion object {
-        const val MAX_PLAYERS = 8
+        const val MAX_PLAYERS = 10
     }
 }
 
@@ -152,13 +162,13 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
     /** Polizia ordinaria (null se disattivata). */
     val regularPolice: PoliceForce? = if (policeSize > 0) PoliceForce(
         ForceKind.REGULAR, POLICE, POLICE_DOWN, start = playerCount, size = policeSize,
-        reachFactor = 2f, rateFactor = 1f, specialThreshold = config.specialThreshold,
+        reachFactor = 2f, rateFactor = 1f,
     ) else null
 
     /** Corpo speciale (null se disattivato); schierato solo quando serve. */
     val specialPolice: PoliceForce? = if (specialSize > 0) PoliceForce(
         ForceKind.SPECIAL, SPECIAL, SPECIAL_DOWN, start = playerCount + policeSize, size = specialSize,
-        reachFactor = 2f * config.specialBonus, rateFactor = config.specialBonus, specialThreshold = config.specialThreshold,
+        reachFactor = 2f * config.specialBonus, rateFactor = config.specialBonus,
     ) else null
 
     val forces: List<PoliceForce> = listOfNotNull(regularPolice, specialPolice)
@@ -211,6 +221,8 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
     private val obstacleGrid = ObstacleGrid(city.obstacles, city.halfSize, margin = config.bodyRadius)
     private val wanderTimer = FloatArray(capacity)
     private val stealCooldown = FloatArray(capacity)
+    /** Colpi subiti da ciascun agente (azzerati quando ricompare). */
+    private val agentHits = IntArray(capacity)
     private val neutralTarget: Int
     private var respawnAccumulator = 0f
     private val bots: BotController
@@ -241,7 +253,8 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         else -> o
     }
 
-    private fun isForceLeader(i: Int) = i == policeLeader || i == specialLeader
+    /** true per il capo di un corpo di polizia (anche se non schierato). */
+    fun isForceLeader(i: Int) = i == policeLeader || i == specialLeader
 
     private fun forceOf(ownerCode: Int): PoliceForce? = when (ownerCode) {
         POLICE -> regularPolice
@@ -338,7 +351,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         for (i in 0 until count) if (stealCooldown[i] > 0f) stealCooldown[i] -= dt
         resolveContacts()
         collectLoot()
-        policeArrests()
+        policeArrests(dt)
         resolveStatic()
         respawnNeutrals(dt)
         respawnPolice(dt)
@@ -382,7 +395,8 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
                 var tx = 0f
                 var tz = 0f
                 if (d > 0.001f) {
-                    val s = min(config.followerSpeed, d * 2.5f)
+                    // Inseguimento deciso: a regime i seguaci restano a poco più di 1 m dal capo.
+                    val s = min(config.followerSpeed, d * FOLLOW_GAIN)
                     tx = dx / d * s
                     tz = dz / d * s
                 }
@@ -406,7 +420,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         hash.rebuild(posX, posZ, count)
         val minDist = config.bodyRadius * 2f
         val minDist2 = minDist * minDist
-        val maxCapture = config.captureRadius * maxOf(1f, config.bots.eatBoost)
+        val maxCapture = config.captureRadius * maxOf(1f, config.bots.eatBoost) + LEADER_REACH_BONUS
         val maxCapture2 = maxCapture * maxCapture
         val radius = maxOf(minDist, maxCapture)
         for (i in 0 until count) {
@@ -441,6 +455,16 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         return r * r
     }
 
+    /**
+     * Distanza (al quadrato) a cui la gang [thief] può rubare l'entità [victim]: i capi sono
+     * disegnati più grandi, quindi il loro "contatto" arriva da un po' più lontano.
+     */
+    private fun stealReach2(thief: Int, victim: Int): Float {
+        val base = if (thief == 0) config.captureRadius else config.captureRadius * config.bots.eatBoost
+        val r = if (isLeader(victim)) base + LEADER_REACH_BONUS else base
+        return r * r
+    }
+
     private fun interact(a: Int, b: Int, d2: Float) {
         val oa = owner[a]
         val ob = owner[b]
@@ -455,8 +479,8 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         when {
             oa == NEUTRAL -> if (d2 < reach2(ob)) convert(a, ob)
             ob == NEUTRAL -> if (d2 < reach2(oa)) convert(b, oa)
-            crowdSize[oa] > crowdSize[ob] -> if (d2 < reach2(oa)) trySteal(attacker = a, victim = b)
-            crowdSize[ob] > crowdSize[oa] -> if (d2 < reach2(ob)) trySteal(attacker = b, victim = a)
+            crowdSize[oa] > crowdSize[ob] -> if (d2 < stealReach2(oa, b)) trySteal(attacker = a, victim = b)
+            crowdSize[ob] > crowdSize[oa] -> if (d2 < stealReach2(ob, a)) trySteal(attacker = b, victim = a)
             // pari numero: nessun furto
         }
     }
@@ -501,11 +525,15 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
     fun canFightPolice(player: Int) = policeHitChance(player) > 0f
 
     /**
-     * Probabilità che un membro della gang [player] abbatta un agente del corpo [force]: 0 finché
-     * la gang non supera il numero di agenti del corpo, poi cresce fino a 1 al doppio.
+     * Probabilità che un colpo di un membro della gang [player] vada a segno su un agente del corpo
+     * [force]: 0 finché la gang non supera 1.5 volte gli agenti del corpo, poi cresce fino al
+     * massimo [POLICE_MAX_HIT_CHANCE] quando la gang è 4.5 volte più numerosa.
      */
-    fun hitChance(force: PoliceForce, player: Int): Float =
-        ((crowdSize[player] - force.size).toFloat() / force.size).coerceIn(0f, 1f)
+    fun hitChance(force: PoliceForce, player: Int): Float {
+        val start = force.size * POLICE_HIT_THRESHOLD
+        val full = force.size * POLICE_HIT_FULL
+        return ((crowdSize[player] - start) / (full - start)).coerceIn(0f, 1f) * POLICE_MAX_HIT_CHANCE
+    }
 
     fun canFight(force: PoliceForce, player: Int) = hitChance(force, player) > 0f
 
@@ -516,10 +544,12 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         if (stealCooldown[member] > 0f || d2 >= reach2(o)) return
         val chance = hitChance(force, o)
         if (chance <= 0f) return
-        stealCooldown[member] = if (o == 0) config.stealInterval else config.stealInterval / config.bots.eatBoost
-        if (rnd.nextFloat() < chance) {
+        stealCooldown[member] = config.policeHitInterval
+        // ogni agente regge più colpi andati a segno prima di essere abbattuto
+        if (rnd.nextFloat() < chance && ++agentHits[agent] >= config.policeAgentHits) {
             owner[agent] = force.downCode
             velX[agent] = 0f; velZ[agent] = 0f
+            agentHits[agent] = 0
             force.downCount++
         }
     }
@@ -534,6 +564,7 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
                 val agent = (f.leader + 1 until f.end).first { owner[it] == f.downCode }
                 owner[agent] = f.ownerCode
                 stealCooldown[agent] = 0f
+                agentHits[agent] = 0
                 placeNear(agent, posX[f.leader], posZ[f.leader], 2.5f)
                 f.downCount--
             }
@@ -541,22 +572,53 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
     }
 
     /**
-     * Schiera il corpo speciale quando un giocatore in gioco scende alla soglia di reputazione
-     * e lo ritira quando nessuno è più sotto soglia.
+     * Gang in gioco con più seguaci di tutte le altre insieme (imbattibile per le altre gang),
+     * oppure -1. Con [ratio] < 1 serve a decidere quando il corpo speciale può ritirarsi.
+     */
+    fun dominantPlayer(ratio: Float = 1f): Int {
+        val total = (0 until playerCount).sumOf { if (alive[it]) crowdSize[it] else 0 }
+        for (p in 0 until playerCount) {
+            if (!alive[p]) continue
+            val others = total - crowdSize[p]
+            if (others > 0 && crowdSize[p] > others * ratio) return p
+        }
+        return -1
+    }
+
+    /**
+     * Schiera il corpo speciale quando una gang diventa dominante e lo ritira quando scende sotto
+     * l'85% della somma delle altre (margine per evitare che compaia e sparisca di continuo).
      */
     private fun updateSpecialDeployment() {
-        val f = specialPolice ?: return
-        val worst = (0 until playerCount)
-            .filter { alive[it] && f.targets(reputation[it]) }
-            .minByOrNull { reputation[it] }
-        if (worst != null && !f.active) {
-            deploy(f, worst)
-        } else if (worst == null && f.active) {
+        val f = specialPolice ?: run { syncExclusions(); return }
+        // con 2 sole gang la più grande "domina" sempre: non è un evento straordinario
+        val enoughGangs = alive.count { it } >= SPECIAL_MIN_GANGS
+        if (!f.active) {
+            val dominant = if (enoughGangs) dominantPlayer() else -1
+            if (dominant >= 0) deploy(f, dominant)
+            syncExclusions()
+            return
+        }
+        val still = f.wantedPlayer
+        val keepHunting = enoughGangs && still >= 0 && alive[still] && dominantPlayer(config.specialRetreatRatio) == still
+        if (!keepHunting) {
             for (i in f.start until f.end) { owner[i] = f.downCode; velX[i] = 0f; velZ[i] = 0f }
             f.active = false
             f.downCount = 0
+            f.wantedPlayer = -1
+            f.arrestAccumulator.clear()
+            syncExclusions()
             Logger.i(TAG, "Corpo speciale ritirato a ${String.format(java.util.Locale.ROOT, "%.1f", elapsedSeconds)} s")
         }
+    }
+
+    /**
+     * Una gang non viene mai inseguita da due corpi insieme: se il corpo speciale insegue una gang,
+     * la polizia ordinaria la ignora e si occupa delle altre.
+     */
+    private fun syncExclusions() {
+        val special = specialPolice
+        regularPolice?.excludedPlayer = if (special != null && special.active) special.wantedPlayer else -1
     }
 
     /** Il corpo speciale entra da un incrocio lontano dal giocatore più ricercato. */
@@ -580,8 +642,11 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         }
         f.active = true
         f.downCount = 0
+        f.wantedPlayer = wanted
+        f.arrestAccumulator.clear()
         f.controller = PoliceController(this, f)
-        Logger.i(TAG, "Corpo speciale schierato contro il giocatore $wanted a ${String.format(java.util.Locale.ROOT, "%.1f", elapsedSeconds)} s")
+        syncExclusions()
+        Logger.i(TAG, "Corpo speciale schierato contro la gang dominante $wanted a ${String.format(java.util.Locale.ROOT, "%.1f", elapsedSeconds)} s")
     }
 
     /** Raggio a cui gli agenti della polizia ordinaria arrestano: doppio di quello dei bot. */
@@ -594,36 +659,51 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
         if (f == null) 0f else config.captureRadius * config.bots.eatBoost * f.reachFactor
 
     /**
-     * Ogni agente libero dal tempo di ricarica distrugge al massimo un membro di un giocatore
-     * che il suo corpo sta cercando. Il leader si arresta solo quando è rimasto senza folla.
+     * Arresti proporzionali: ogni gang cercata da un corpo di polizia e a contatto con almeno un
+     * agente perde circa la stessa frazione dei propri membri al secondo, qualunque sia la sua
+     * dimensione (almeno policeMinArrestsPerSecond). Così la polizia fa paura a tutte le gang:
+     * le grandi non possono ignorarla, le piccole non vengono spazzate via all'istante.
+     * Vengono arrestati i membri a contatto; il capo solo quando è rimasto senza folla.
      */
-    private fun policeArrests() {
-        if (policeInGrace) return
-        for (f in forces) if (f.active) arrestsBy(f)
+    private fun policeArrests(dt: Float) {
+        for (f in forces) {
+            // la tregua iniziale vale solo per la polizia ordinaria
+            if (!f.active || (f.kind == ForceKind.REGULAR && policeInGrace)) continue
+            arrestsBy(f, dt)
+        }
     }
 
-    private fun arrestsBy(f: PoliceForce) {
+    private fun arrestsBy(f: PoliceForce, dt: Float) {
         val reach = reachOf(f)
         val reach2 = reach * reach
-        val interval = config.stealInterval / config.bots.eatBoost / f.rateFactor
+        // membri a contatto con gli agenti, raggruppati per gang
+        val contacts = HashMap<Int, LinkedHashSet<Int>>()
         for (c in f.start until f.end) {
-            if (owner[c] != f.ownerCode || stealCooldown[c] > 0f) continue
+            if (owner[c] != f.ownerCode) continue
             val cx = posX[c]
             val cz = posZ[c]
-            var arrested = false
             hash.forEachCandidate(cx, cz, reach) { j ->
-                if (arrested) return@forEachCandidate
                 val o = owner[j]
-                // neutrali, polizia, distrutti e giocatori non ricercati da questo corpo
-                if (o < 0 || !f.targets(reputation[o])) return@forEachCandidate
+                if (o < 0 || !f.targets(o, reputation[o])) return@forEachCandidate
                 val dx = posX[j] - cx
                 val dz = posZ[j] - cz
-                if (dx * dx + dz * dz >= reach2) return@forEachCandidate
-                if (isLeader(j) && crowdSize[o] > 1) return@forEachCandidate
-                destroy(j)
-                stealCooldown[c] = interval
-                arrested = true
+                if (dx * dx + dz * dz < reach2) contacts.getOrPut(o) { LinkedHashSet() } += j
             }
+        }
+        // le gang non più a contatto non accumulano arresti
+        f.arrestAccumulator.keys.retainAll(contacts.keys)
+        for ((gang, members) in contacts) {
+            val rate = max(config.policeMinArrestsPerSecond, crowdSize[gang] * config.policeArrestFractionPerSecond) * f.rateFactor
+            var acc = (f.arrestAccumulator[gang] ?: 0f) + rate * dt
+            val it = members.iterator()
+            while (acc >= 1f && it.hasNext()) {
+                val j = it.next()
+                if (owner[j] != gang) continue
+                if (isLeader(j) && crowdSize[gang] > 1) continue
+                destroy(j)
+                acc -= 1f
+            }
+            f.arrestAccumulator[gang] = acc.coerceAtMost(1f)
         }
     }
 
@@ -795,6 +875,22 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
 
     companion object {
         const val NEUTRAL = -1
+
+        /** Gang in gioco necessarie perché possa intervenire il corpo speciale. */
+        const val SPECIAL_MIN_GANGS = 3
+
+        /** Una gang inizia a colpire gli agenti oltre questo multiplo dei loro membri. */
+        const val POLICE_HIT_THRESHOLD = 1.5f
+        /** Multiplo dei membri della polizia a cui la probabilità di colpire è massima. */
+        const val POLICE_HIT_FULL = 4.5f
+        /** Probabilità massima che un colpo vada a segno. */
+        const val POLICE_MAX_HIT_CHANCE = 0.12f
+
+        /** Guadagno con cui i seguaci accelerano verso il capo (velocità = distanza × guadagno). */
+        const val FOLLOW_GAIN = 6f
+
+        /** Raggio in più per toccare un capo (disegnato 1.6 volte più grande: 0.6 × 0.24 m). */
+        const val LEADER_REACH_BONUS = 0.15f
         const val POLICE = -2
         const val DESTROYED = -3
         const val POLICE_DOWN = -4

@@ -96,6 +96,9 @@ class GameRenderer(
         private const val TAG = "GameRenderer"
         const val MAX_ENTITIES = 4096
         private const val MAX_LOOT_MARKERS = 32
+        private const val LEADER_FLAG = 100f
+        /** Deve coincidere con la scala dei capi nello shader character.mat. */
+        private const val LEADER_SCALE = 1.6f
         private const val SIREN_LIGHT_INTENSITY = 250_000f
         private const val SIREN_LIGHT_FALLOFF = 10f
         private val HIDDEN = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, -100f, 0f, 1f)
@@ -142,6 +145,8 @@ class GameRenderer(
     // Segnalini del bottino: mazzette verdi sopra auto, ombrelloni e denaro a terra.
     private val moneyMaterial: MaterialInstance
     private val lootMarkers = IntArray(MAX_LOOT_MARKERS) { EntityManager.get().create() }
+    private val lootBeams = IntArray(MAX_LOOT_MARKERS) { EntityManager.get().create() }
+    private val moneyBeamMaterial: MaterialInstance
 
     private val dataTexture: Texture
     private val uploadBuffers = Array(UPLOAD_BUFFERS) {
@@ -181,7 +186,11 @@ class GameRenderer(
         lampBlue = lampMaterial.createInstance()
         moneyMaterial = lampMaterial.createInstance().apply {
             val g = Palette.linear(Palette.MONEY_GREEN)
-            setParameter("color", g[0] * 1.6f, g[1] * 1.6f, g[2] * 1.6f)
+            setParameter("color", g[0] * 2.2f, g[1] * 2.2f, g[2] * 2.2f)
+        }
+        moneyBeamMaterial = lampMaterial.createInstance().apply {
+            val g = Palette.linear(Palette.MONEY_GREEN)
+            setParameter("color", g[0] * 1.2f, g[1] * 1.2f, g[2] * 1.2f)
         }
         propsMaterial = loadMaterial("materials/props.filamat")
 
@@ -304,8 +313,9 @@ class GameRenderer(
         }
         regularSiren.destroy()
         specialSiren.destroy()
-        for (e in lootMarkers) { scene.remove(e); rm.destroy(e); tm.destroy(e); engine.destroyEntity(e) }
+        for (e in lootMarkers + lootBeams) { scene.remove(e); rm.destroy(e); tm.destroy(e); engine.destroyEntity(e) }
         engine.destroyMaterialInstance(moneyMaterial)
+        engine.destroyMaterialInstance(moneyBeamMaterial)
         engine.destroyMaterialInstance(lampRed)
         engine.destroyMaterialInstance(lampBlue)
         engine.destroyMaterial(lampMaterial)
@@ -381,7 +391,9 @@ class GameRenderer(
             floats.put(w.posX[i])
             floats.put(w.posZ[i])
             floats.put(w.heading[i])
-            floats.put(colorIndexOf(w.owner[i]))
+            val ci = colorIndexOf(w.owner[i])
+            // Capi delle gang e della polizia: +100 = disegnati più grandi dallo shader.
+            floats.put(if (ci >= 0f && (w.isLeader(i) || w.isForceLeader(i))) ci + LEADER_FLAG else ci)
         }
         // Il numero di entità cambia durante la partita (respawn dei neutrali).
         if (w.count != drawnInstances) {
@@ -474,40 +486,53 @@ class GameRenderer(
     }
 
     private fun buildLootMarkers() {
-        for (e in lootMarkers) {
-            RenderableManager.Builder(1)
-                .boundingBox(boxMesh.bounds)
-                .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, boxMesh.vertexBuffer, boxMesh.indexBuffer, 0, boxMesh.indexCount)
-                .material(0, moneyMaterial)
-                .castShadows(true)
-                .receiveShadows(false)
-                .build(engine, e)
-            engine.transformManager.create(e, 0, HIDDEN)
-            scene.addEntity(e)
+        for ((pool, material, shadows) in listOf(Triple(lootMarkers, moneyMaterial, true), Triple(lootBeams, moneyBeamMaterial, false))) {
+            for (e in pool) {
+                RenderableManager.Builder(1)
+                    .boundingBox(boxMesh.bounds)
+                    .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, boxMesh.vertexBuffer, boxMesh.indexBuffer, 0, boxMesh.indexCount)
+                    .material(0, material)
+                    .castShadows(shadows)
+                    .receiveShadows(false)
+                    .build(engine, e)
+                engine.transformManager.create(e, 0, HIDDEN)
+                scene.addEntity(e)
+            }
         }
     }
 
-    /** Mazzette che ruotano e ondeggiano sopra i bottini ancora disponibili. */
+    /**
+     * Bottini disponibili: una mazzetta grande che ruota, ondeggia e pulsa, più un fascio verde
+     * verticale ben visibile dalla camera alta.
+     */
     private fun updateLootMarkers() {
         val tm = engine.transformManager
         val loot = world.loot
         for (k in lootMarkers.indices) {
             val inst = tm.getInstance(lootMarkers[k])
+            val beamInst = tm.getInstance(lootBeams[k])
             val l = loot.getOrNull(k)
             if (l == null || !l.isAvailable) {
                 tm.setTransform(inst, HIDDEN)
+                tm.setTransform(beamInst, HIDDEN)
                 continue
             }
+            // fascio: dal terreno fino a 4.5 m, sottile
+            tm.setTransform(
+                beamInst,
+                floatArrayOf(0.16f, 0f, 0f, 0f, 0f, 4.5f, 0f, 0f, 0f, 0f, 0.16f, 0f, l.x, 0f, l.z, 1f),
+            )
             val base = when (l.source) {
-                LootSource.CAR -> 2.1f
-                LootSource.UMBRELLA -> 2.9f
-                LootSource.DROP -> 0.7f
+                LootSource.CAR -> 2.4f
+                LootSource.UMBRELLA -> 3.1f
+                LootSource.DROP -> 1.0f
             }
             val y = base + kotlin.math.sin(timeSeconds * 2.5f + k) * 0.12f
             val a = timeSeconds * 1.6f + k
             val c = kotlin.math.cos(a)
             val s = kotlin.math.sin(a)
-            val sx = 0.62f; val sy = 0.26f; val sz = 0.34f
+            val pulse = 1f + 0.12f * kotlin.math.sin(timeSeconds * 5f + k)
+            val sx = 1.0f * pulse; val sy = 0.42f * pulse; val sz = 0.55f * pulse
             // centro della scatola unitaria a y = 0.5: la portiamo all'altezza voluta
             tm.setTransform(
                 inst,
@@ -578,7 +603,7 @@ class GameRenderer(
                     floatArrayOf(c * sx, 0f, -s * sx, 0f, 0f, sy, 0f, 0f, s * sz, 0f, c * sz, 0f, px, y, pz, 1f),
                 )
             }
-            val headTop = 1.06f
+            val headTop = 1.06f * LEADER_SCALE
             place(red, -0.14f, headTop, 0.26f, 0.16f, 0.24f)
             place(blue, 0.14f, headTop, 0.26f, 0.16f, 0.24f)
             place(beam, 0f, headTop + 0.3f, 0.12f, 2.6f, 0.12f)

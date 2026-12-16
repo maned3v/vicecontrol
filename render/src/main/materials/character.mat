@@ -1,6 +1,7 @@
 // Personaggi della folla, disegnati con un solo renderable a istanze manuali.
 // Per ogni istanza il vertex shader legge da instanceData un texel RGBA32F:
-//   x = posizione X, y = posizione Z, z = heading (radianti), w = indice colore nella palette.
+//   x = posizione X, y = posizione Z, z = heading (radianti), w = indice colore nella palette
+//   (+100 per i capi, disegnati più grandi; negativo = entità nascosta).
 // Ogni squadra ha due colori: palette (corpo) e paletteHead (testa, sopra 0.74 m).
 material {
     name : character,
@@ -15,11 +16,11 @@ material {
             filterable : false
         },
         {
-            type : float4[11],
+            type : float4[13],
             name : palette
         },
         {
-            type : float4[11],
+            type : float4[13],
             name : paletteHead
         },
         {
@@ -46,7 +47,11 @@ vertex {
         float c = cos(d.z);
         float s = sin(d.z);
         highp vec3 local = getPosition().xyz;
-        highp vec3 rotated = vec3(c * local.x + s * local.z, local.y, -s * local.x + c * local.z);
+        // Capi (gang e polizia): indice colore + 100, disegnati 1.6 volte più grandi.
+        bool leader = d.w > 50.0;
+        float scale = leader ? 1.6 : 1.0;
+        highp vec3 scaled = local * scale;
+        highp vec3 rotated = vec3(c * scaled.x + s * scaled.z, scaled.y, -s * scaled.x + c * scaled.z);
 
         // Passo "a saltelli": fase diversa per ogni istanza.
         float bob = abs(sin(materialParams.time * 9.0 + float(idx) * 1.7)) * 0.07;
@@ -63,7 +68,7 @@ vertex {
         highp vec3 n = material.worldNormal;
         material.worldNormal = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
 
-        int colorIndex = clamp(int(d.w + 0.5), 0, 10);
+        int colorIndex = clamp(int((leader ? d.w - 100.0 : d.w) + 0.5), 0, 12);
         material.teamColor = local.y > 0.74 ? materialParams.paletteHead[colorIndex] : materialParams.palette[colorIndex];
     }
 }

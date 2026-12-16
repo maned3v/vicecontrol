@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Livello monocromatico per le icone a tema (Android 13+): bandiera e asta, colorate dal sistema. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M50.5,25h3.4v43h-3.4z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M53.9,27.5C61,23.5 67,32 79,27.5L79,47.5C67,52 61,43.5 53.9,47.5z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M52.2,21.6a3,3 0,1 1,0 6a3,3 0,1 1,0 -6z" />
+</vector>

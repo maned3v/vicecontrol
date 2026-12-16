@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -71,6 +72,16 @@ import com.manedev.turfcontrol.render.PlayerScore
 import com.manedev.turfcontrol.render.Gang
 import com.manedev.turfcontrol.render.Gangs
 import java.util.Locale
+import androidx.core.content.edit
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.PaddingValues
@@ -82,6 +93,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.style.TextOverflow
 import com.manedev.turfcontrol.core.Difficulty
 import com.manedev.turfcontrol.core.HighScore
+import com.manedev.turfcontrol.core.Loot
+import com.manedev.turfcontrol.core.WorldConfig
 import java.text.DateFormat
 import java.util.Date
 
@@ -91,7 +104,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                GameScreen()
+                // Testo dell'HUD: carattere condensato in grassetto con ombra, stile da gioco.
+                ProvideTextStyle(HudText) {
+                    GameScreen()
+                }
             }
         }
     }
@@ -119,8 +135,8 @@ private object Ui {
     val OnAccent = Color(0xFF15262C)
     val AccentSoft = Color(0x2E9FC3CF)    // evidenziazioni
     val Scrim = Color(0xF2121016)
-    val Shape = RoundedCornerShape(14.dp)
-    val ButtonShape = RoundedCornerShape(12.dp)
+    val Shape = RoundedCornerShape(12.dp)
+    val ButtonShape = RoundedCornerShape(10.dp)
 
     val Good = Color(0xFFA8CBA0)   // reputazione positiva (salvia)
     val Bad = Color(0xFFE08A8A)    // reputazione negativa (rosso tenue)
@@ -130,14 +146,21 @@ private object Ui {
 }
 
 /** Cifre a larghezza fissa: timer e punteggi non "ballano" quando cambiano. */
-private val TabularNumbers = TextStyle(fontFeatureSettings = "tnum")
+private val GameFont = FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD))
+private val HudShadow = Shadow(Color(0xB0000000), Offset(0f, 2f), 5f)
+
+/** Stile base del testo: condensato, grassetto, con ombra per staccarsi dalla scena 3D. */
+private val HudText = TextStyle(fontFamily = GameFont, shadow = HudShadow)
+
+/** Cifre a larghezza fissa con lo stesso stile di base. */
+private val TabularNumbers = HudText.copy(fontFeatureSettings = "tnum")
 
 private fun Modifier.panel(): Modifier =
-    this.background(Ui.Surface, Ui.Shape).border(1.dp, Ui.Outline, Ui.Shape)
+    this.clip(Ui.Shape).background(Ui.Surface).border(1.dp, Ui.Outline, Ui.Shape)
 
 /** Variante semitrasparente per l'HUD sopra la scena di gioco. */
 private fun Modifier.hudPanel(): Modifier =
-    this.background(Ui.HudSurface, Ui.Shape).border(1.dp, Ui.Outline, Ui.Shape)
+    this.clip(Ui.Shape).background(Ui.HudSurface).border(1.dp, Ui.Outline, Ui.Shape)
 
 private fun difficultyColor(d: Difficulty) = when (d) {
     Difficulty.EASY -> Ui.Easy
@@ -145,11 +168,16 @@ private fun difficultyColor(d: Difficulty) = when (d) {
     Difficulty.HARD -> Ui.Hard
 }
 
+/** Lingua corrente dell'interfaccia, letta in modo osservabile (cambia con la lingua del telefono). */
+@Composable
+@androidx.compose.runtime.ReadOnlyComposable
+private fun currentLocale(): Locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+
 /** Etichetta piccola in maiuscolo con spaziatura, per intestazioni di sezione. */
 @Composable
 private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text.uppercase(Locale.getDefault()),
+        text.uppercase(currentLocale()),
         color = Ui.Peach.copy(alpha = 0.8f),
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
@@ -159,7 +187,7 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 /** Gang della partita corrente: indice = giocatore (0 = giocatore umano). */
-private val LocalGangs = staticCompositionLocalOf { Gangs.forMatch(0, 8) }
+private val LocalGangs = staticCompositionLocalOf { Gangs.forMatch(0, WorldConfig.MAX_PLAYERS) }
 
 @Composable
 private fun playerName(p: Int): String = LocalGangs.current.getOrNull(p)?.name ?: "#$p"
@@ -209,6 +237,57 @@ private fun difficultyLabel(d: Difficulty): String = stringResource(
  * Bottone dell'interfaccia. Secondario: superficie scura con bordo sottile.
  * Primario: pieno nel colore d'accento. Attivo (pannello aperto): bordo e testo d'accento.
  */
+/** Icone dei bottini dell'HUD, disegnate a mano (nessuna libreria di icone). */
+private enum class HudIcon { RESET, OPTIONS, TROPHY, CLOSE }
+
+@Composable
+private fun HudIconView(icon: HudIcon, color: Color, size: androidx.compose.ui.unit.Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val stroke = Stroke(width = w * 0.14f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        when (icon) {
+            HudIcon.RESET -> {
+                // freccia circolare
+                drawArc(color, startAngle = -60f, sweepAngle = 290f, useCenter = false,
+                    topLeft = Offset(w * 0.12f, w * 0.12f), size = androidx.compose.ui.geometry.Size(w * 0.76f, w * 0.76f), style = stroke)
+                val tip = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.66f, w * 0.02f); lineTo(w * 0.98f, w * 0.20f); lineTo(w * 0.64f, w * 0.38f); close()
+                }
+                drawPath(tip, color)
+            }
+            HudIcon.OPTIONS -> {
+                // tre cursori
+                for ((k, knob) in listOf(0.3f, 0.7f, 0.45f).withIndex()) {
+                    val y = w * (0.2f + k * 0.3f)
+                    drawLine(color, Offset(w * 0.05f, y), Offset(w * 0.95f, y), strokeWidth = w * 0.1f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawCircle(color, radius = w * 0.13f, center = Offset(w * knob, y))
+                }
+            }
+            HudIcon.TROPHY -> {
+                // coppa
+                val cup = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.22f, w * 0.08f); lineTo(w * 0.78f, w * 0.08f)
+                    lineTo(w * 0.72f, w * 0.45f); quadraticTo(w * 0.5f, w * 0.68f, w * 0.28f, w * 0.45f); close()
+                }
+                drawPath(cup, color)
+                drawRect(color, topLeft = Offset(w * 0.44f, w * 0.58f), size = androidx.compose.ui.geometry.Size(w * 0.12f, w * 0.22f))
+                drawRect(color, topLeft = Offset(w * 0.26f, w * 0.80f), size = androidx.compose.ui.geometry.Size(w * 0.48f, w * 0.12f))
+                drawArc(color, 90f, 180f, false, Offset(w * 0.04f, w * 0.12f), androidx.compose.ui.geometry.Size(w * 0.3f, w * 0.3f), style = Stroke(w * 0.08f))
+                drawArc(color, -90f, 180f, false, Offset(w * 0.66f, w * 0.12f), androidx.compose.ui.geometry.Size(w * 0.3f, w * 0.3f), style = Stroke(w * 0.08f))
+            }
+            HudIcon.CLOSE -> {
+                drawLine(color, Offset(w * 0.18f, w * 0.18f), Offset(w * 0.82f, w * 0.82f), strokeWidth = w * 0.16f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(color, Offset(w * 0.82f, w * 0.18f), Offset(w * 0.18f, w * 0.82f), strokeWidth = w * 0.16f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
+    }
+}
+
+/**
+ * Bottone da gioco: angoli tagliati, base in rilievo che si "schiaccia" alla pressione,
+ * etichetta maiuscola condensata e icona opzionale.
+ * Secondario: superficie scura. Primario: pieno nel colore d'accento. Attivo: bordo d'accento.
+ */
 @Composable
 private fun UiButton(
     text: String,
@@ -218,27 +297,79 @@ private fun UiButton(
     active: Boolean = false,
     translucent: Boolean = false,
     small: Boolean = false,
+    icon: HudIcon? = null,
 ) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = if (small) 32.dp else 40.dp),
-        shape = Ui.ButtonShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = when {
-                primary -> Ui.Accent
-                translucent -> Ui.HudRaised
-                else -> Ui.SurfaceRaised
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val depth = if (small) 3.dp else 4.dp
+    // Nell'HUD la faccia è semitrasparente come i pannelli; lo spessore in rilievo viene disegnato
+    // solo nella striscia che sporge sotto la faccia, così non fa da fondo scuro.
+    val face = when {
+        primary -> Ui.Accent
+        translucent -> Ui.HudRaised
+        else -> Ui.SurfaceRaised
+    }
+    val base = when {
+        primary -> Color(0xFF5E8794)
+        translucent -> Color(0x990E0C12)
+        else -> Color(0xFF0E0C12)
+    }
+    val content = when {
+        primary -> Ui.OnAccent
+        active -> Ui.Accent
+        else -> Ui.Text
+    }
+    // Larghezza: quella data dal chiamante (es. bottoni dell'HUD) oppure quella naturale del
+    // contenuto; senza IntrinsicSize il bottone interno occuperebbe tutta la riga.
+    Box(
+        modifier
+            .width(IntrinsicSize.Max)
+            .heightIn(min = (if (small) 32.dp else 42.dp) + depth)
+            .drawBehind {
+                // spessore: la stessa forma spostata in basso, meno l'area coperta dalla faccia
+                val r = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx())
+                val d = depth.toPx()
+                val faceRect = androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height - d, r)
+                val lipRect = androidx.compose.ui.geometry.RoundRect(0f, d, size.width, size.height, r)
+                val lip = androidx.compose.ui.graphics.Path().apply {
+                    op(
+                        androidx.compose.ui.graphics.Path().apply { addRoundRect(lipRect) },
+                        androidx.compose.ui.graphics.Path().apply { addRoundRect(faceRect) },
+                        androidx.compose.ui.graphics.PathOperation.Difference,
+                    )
+                }
+                drawPath(lip, base)
             },
-            contentColor = when {
-                primary -> Ui.OnAccent
-                active -> Ui.Accent
-                else -> Ui.Text
-            },
-        ),
-        border = if (primary) null else BorderStroke(1.dp, if (active) Ui.Accent else Ui.Outline),
-        contentPadding = if (small) PaddingValues(horizontal = 10.dp, vertical = 4.dp) else PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(text, fontWeight = FontWeight.SemiBold, fontSize = if (small) 12.sp else 14.sp)
+        Button(
+            onClick = onClick,
+            interactionSource = interaction,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (small) 32.dp else 42.dp)
+                .offset { androidx.compose.ui.unit.IntOffset(0, if (pressed) depth.roundToPx() else 0) },
+            shape = Ui.ButtonShape,
+            colors = ButtonDefaults.buttonColors(containerColor = face, contentColor = content),
+            border = when {
+                primary -> null
+                active -> BorderStroke(1.5.dp, Ui.Accent)
+                else -> BorderStroke(1.dp, Color(0x1FFFFFFF))
+            },
+            contentPadding = if (small) PaddingValues(horizontal = 8.dp, vertical = 4.dp) else PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            elevation = null,
+        ) {
+            if (icon != null) {
+                HudIconView(icon, content, if (small) 13.dp else 16.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text.uppercase(currentLocale()),
+                fontWeight = FontWeight.Bold,
+                fontSize = if (small) 13.sp else 15.sp,
+                letterSpacing = 0.8.sp,
+                style = LocalTextStyle.current.copy(shadow = null),
+            )
+        }
     }
 }
 
@@ -253,7 +384,7 @@ private fun GameScreen() {
     var duration by remember { mutableFloatStateOf(300f) }
     var difficulty by remember { mutableStateOf(Difficulty.NORMAL) }
     var playerGang by remember { mutableIntStateOf(prefs.getInt(PREF_GANG, 0)) }
-    var gangs by remember { mutableStateOf(Gangs.forMatch(playerGang, 8)) }
+    var gangs by remember { mutableStateOf(Gangs.forMatch(playerGang, WorldConfig.MAX_PLAYERS)) }
     // Al primo avvio si sceglie la gang; poi il selettore si apre da "Cambia gang".
     var showGangPicker by remember { mutableStateOf(!prefs.contains(PREF_GANG)) }
     var shadows by remember { mutableStateOf(true) }
@@ -266,7 +397,7 @@ private fun GameScreen() {
 
     fun restart(d: Difficulty, closePicker: Boolean = true) {
         difficulty = d
-        gangs = Gangs.forMatch(playerGang, 8)
+        gangs = Gangs.forMatch(playerGang, WorldConfig.MAX_PLAYERS)
         renderer.newMatch(entityCount, duration, d, gangs)
         stats = stats.copy(result = null)
         showSettings = false
@@ -344,7 +475,7 @@ private fun GameScreen() {
                                 style = TabularNumbers,
                             )
                             Text(
-                                difficultyLabel(difficulty).uppercase(Locale.getDefault()),
+                                difficultyLabel(difficulty).uppercase(currentLocale()),
                                 color = difficultyColor(difficulty),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -353,7 +484,7 @@ private fun GameScreen() {
                         }
                         if (stats.graceRemaining > 0f && result == null) {
                             Text(
-                                "POLIZIA TRA " + formatClock(stats.graceRemaining),
+                                stringResource(R.string.hud_police_in, formatClock(stats.graceRemaining)),
                                 color = Ui.Peach,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -363,21 +494,23 @@ private fun GameScreen() {
                             )
                         }
                         val hudButton = Modifier.width(92.dp)
-                        UiButton("Reset", onClick = { restart(difficulty) }, modifier = hudButton, translucent = true, small = true)
+                        UiButton(stringResource(R.string.btn_reset), onClick = { restart(difficulty) }, modifier = hudButton, translucent = true, small = true, icon = HudIcon.RESET)
                         UiButton(
-                            if (showSettings) "Chiudi" else "Opzioni",
+                            if (showSettings) stringResource(R.string.btn_close) else stringResource(R.string.btn_options),
                             onClick = { showSettings = !showSettings; showRecords = false },
                             modifier = hudButton, active = showSettings, translucent = true, small = true,
+                            icon = if (showSettings) HudIcon.CLOSE else HudIcon.OPTIONS,
                         )
                         UiButton(
-                            if (showRecords) "Chiudi" else "Record",
+                            if (showRecords) stringResource(R.string.btn_close) else stringResource(R.string.btn_records),
                             onClick = { showRecords = !showRecords; showSettings = false },
                             modifier = hudButton, active = showRecords, translucent = true, small = true,
+                            icon = if (showRecords) HudIcon.CLOSE else HudIcon.TROPHY,
                         )
                         if (result == null && stats.specialTarget == 0) {
-                            PoliceWarning("Speciale alle calcagna", SpecialColor)
+                            PoliceWarning(stringResource(R.string.warn_special), SpecialColor)
                         } else if (result == null && stats.policeTarget == 0) {
-                            PoliceWarning("Polizia alle calcagna", PoliceColor)
+                            PoliceWarning(stringResource(R.string.warn_police), PoliceColor)
                         }
                     }
                 }
@@ -427,7 +560,7 @@ private fun GameScreen() {
                     current = difficulty,
                     onSelect = { playerGang = it },
                     onStart = { d ->
-                        prefs.edit().putInt(PREF_GANG, playerGang).apply()
+                        prefs.edit { putInt(PREF_GANG, playerGang) }
                         restart(d)
                     },
                 )
@@ -449,14 +582,15 @@ private fun GangPicker(selected: Int, current: Difficulty, onSelect: (Int) -> Un
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Titolo in due toni piatti (niente gradiente): "TURF" corallo, "CONTROL" pesca.
-            val words = stringResource(R.string.app_name).uppercase(Locale.getDefault()).split(' ', limit = 2)
+            val words = stringResource(R.string.app_name).uppercase(currentLocale()).split(' ', limit = 2)
             Row {
                 Text(words[0], color = Ui.Coral, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 if (words.size > 1) {
                     Text(" " + words[1], color = Ui.Peach, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 }
             }
-            SectionLabel("Scegli la tua gang")
+            SectionLabel(stringResource(R.string.pick_gang))
+            val descriptions = stringArrayResource(R.array.gang_descriptions)
             Column(Modifier.fillMaxWidth().panel().padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (g in Gangs.all) {
                     val isSelected = g.id == selected
@@ -472,7 +606,7 @@ private fun GangPicker(selected: Int, current: Difficulty, onSelect: (Int) -> Un
                         GangDot(g, size = 16.dp)
                         Column(Modifier.padding(start = 12.dp)) {
                             Text(g.name, color = if (isSelected) Ui.Accent else Ui.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            Text(g.description, color = Ui.TextMuted, fontSize = 12.sp)
+                            Text(descriptions.getOrElse(g.id) { "" }, color = Ui.TextMuted, fontSize = 12.sp)
                         }
                     }
                 }
@@ -498,7 +632,7 @@ private fun Leaderboard(scores: List<PlayerScore>, policeAgents: Int, policeRetr
                 Spacer(Modifier.width(14.dp))
                 Box(Modifier.size(7.dp).background(PoliceColor, CircleShape))
                 Text(
-                    if (policeRetreating) "Polizia · ritirata" else "Polizia",
+                    if (policeRetreating) stringResource(R.string.row_police_retreat) else stringResource(R.string.row_police),
                     color = Ui.TextFaint,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -513,7 +647,7 @@ private fun Leaderboard(scores: List<PlayerScore>, policeAgents: Int, policeRetr
                 Spacer(Modifier.width(14.dp))
                 Box(Modifier.size(7.dp).background(SpecialColor, CircleShape).border(1.dp, Ui.TextFaint, CircleShape))
                 Text(
-                    "Corpo speciale",
+                    stringResource(R.string.row_special),
                     color = Ui.TextMuted,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(start = 6.dp).width(84.dp),
@@ -525,14 +659,21 @@ private fun Leaderboard(scores: List<PlayerScore>, policeAgents: Int, policeRetr
 }
 
 /** Denaro in forma compatta: $850, $125K, $1M. */
-private fun formatCashShort(v: Int): String = when {
-    v >= 1_000_000 -> "$" + String.format(Locale.ROOT, "%.2f", v / 1_000_000f).trimEnd('0').trimEnd('.') + "M"
-    v >= 1_000 -> "$" + (v / 1_000) + "K"
-    else -> "$$v"
+@Composable
+private fun formatCashShort(v: Int): String {
+    val amount = when {
+        v >= 1_000_000 -> String.format(Locale.ROOT, "%.2f", v / 1_000_000f).trimEnd('0').trimEnd('.') + "M"
+        v >= 1_000 -> "${v / 1_000}K"
+        else -> "$v"
+    }
+    // la valuta dipende dalla lingua: dollari in inglese, euro in italiano
+    return stringResource(R.string.currency_format, amount)
 }
 
 /** Denaro per esteso, con separatori delle migliaia della lingua del telefono. */
-private fun formatCash(v: Int): String = "$" + java.text.NumberFormat.getIntegerInstance().format(v)
+@Composable
+private fun formatCash(v: Int): String =
+    stringResource(R.string.currency_format, java.text.NumberFormat.getIntegerInstance(currentLocale()).format(v))
 
 private val MoneyGreen = Color(0xFF6FCF8E)
 
@@ -578,7 +719,7 @@ private fun MoneyBoard(scores: List<PlayerScore>, lootRemaining: Int) {
             }
         }
         Text(
-            "A terra ${formatCashShort(lootRemaining)} · vinci a $667K",
+            stringResource(R.string.money_footer, formatCashShort(lootRemaining), formatCashShort(Loot.WIN_AMOUNT)),
             color = Ui.TextFaint,
             fontSize = 10.sp,
         )
@@ -650,10 +791,11 @@ private fun ScoreRow(rank: Int, s: PlayerScore, compact: Boolean = false) {
 @Composable
 private fun NewMatchButtons(current: Difficulty, onRestart: (Difficulty) -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel("Nuova partita")
+        SectionLabel(stringResource(R.string.new_match))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (d in Difficulty.entries) {
-                UiButton(difficultyLabel(d), onClick = { onRestart(d) }, primary = d == current)
+                // stessa larghezza per i tre livelli
+                UiButton(difficultyLabel(d), onClick = { onRestart(d) }, primary = d == current, modifier = Modifier.width(108.dp))
             }
         }
     }
@@ -666,17 +808,17 @@ private fun RecordsPanel(records: List<HighScore>, highlight: HighScore?) {
         Modifier.fillMaxWidth().panel().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("I tuoi record", color = Ui.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(stringResource(R.string.records_title), color = Ui.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         if (records.isEmpty()) {
-            Text("Nessuna partita ancora conclusa.", color = Ui.TextMuted, fontSize = 13.sp)
+            Text(stringResource(R.string.records_empty), color = Ui.TextMuted, fontSize = 13.sp)
             return@Column
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
             SectionLabel("#", Modifier.width(22.dp))
-            SectionLabel("Punti", Modifier.width(52.dp))
-            SectionLabel("Livello", Modifier.width(74.dp))
-            SectionLabel("Esito", Modifier.width(52.dp))
-            SectionLabel("Data")
+            SectionLabel(stringResource(R.string.col_points), Modifier.width(52.dp))
+            SectionLabel(stringResource(R.string.col_level), Modifier.width(74.dp))
+            SectionLabel(stringResource(R.string.col_result), Modifier.width(52.dp))
+            SectionLabel(stringResource(R.string.col_date))
         }
         records.forEachIndexed { i, r ->
             val rowModifier = if (r == highlight) Modifier.background(Ui.AccentSoft, RoundedCornerShape(8.dp)) else Modifier
@@ -687,7 +829,7 @@ private fun RecordsPanel(records: List<HighScore>, highlight: HighScore?) {
                 Text("${i + 1}", color = Ui.TextFaint, fontSize = 13.sp, style = TabularNumbers, modifier = Modifier.width(22.dp))
                 Text("${r.score}", color = Ui.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold, style = TabularNumbers, modifier = Modifier.width(52.dp))
                 Text(difficultyLabel(r.difficulty), color = difficultyColor(r.difficulty), fontSize = 13.sp, modifier = Modifier.width(74.dp))
-                Text(if (r.won) "Vinta" else "—", color = if (r.won) Ui.Text else Ui.TextFaint, fontSize = 13.sp, modifier = Modifier.width(52.dp))
+                Text(if (r.won) stringResource(R.string.result_won) else "—", color = if (r.won) Ui.Text else Ui.TextFaint, fontSize = 13.sp, modifier = Modifier.width(52.dp))
                 Text(dateFormat.format(Date(r.timestampMillis)), color = Ui.TextMuted, fontSize = 12.sp, style = TabularNumbers)
             }
         }
@@ -717,13 +859,13 @@ private fun SettingsPanel(
         Modifier.fillMaxWidth().panel().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SectionLabel("Entità iniziali")
+        SectionLabel(stringResource(R.string.settings_entities))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (n in ENTITY_OPTIONS) {
                 FilterChip(selected = entityCount == n, onClick = { onEntityCount(n) }, label = { Text("$n") }, colors = chipColors)
             }
         }
-        SectionLabel("Durata")
+        SectionLabel(stringResource(R.string.settings_duration))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (s in DURATION_OPTIONS) {
                 FilterChip(
@@ -735,7 +877,7 @@ private fun SettingsPanel(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Ombre", color = Ui.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.settings_shadows), color = Ui.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
             Switch(
                 checked = shadows,
                 onCheckedChange = onShadows,
@@ -752,7 +894,7 @@ private fun SettingsPanel(
             NewMatchButtons(current, onRestart)
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            UiButton("Cambia gang", onClick = onChangeGang)
+            UiButton(stringResource(R.string.change_gang), onClick = onChangeGang)
         }
         Text(
             String.format(
@@ -778,17 +920,17 @@ private fun ResultOverlay(
     onChangeGang: () -> Unit,
 ) {
     val title = when {
-        result.reason == EndReason.PLAYER_ELIMINATED -> "Sei stato eliminato"
-        0 in result.winners && result.winners.size > 1 -> "Pareggio al primo posto"
-        0 in result.winners -> "Hai vinto"
-        else -> "Ha vinto ${playerName(result.winners.first())}"
+        result.reason == EndReason.PLAYER_ELIMINATED -> stringResource(R.string.res_eliminated)
+        0 in result.winners && result.winners.size > 1 -> stringResource(R.string.res_tie)
+        0 in result.winners -> stringResource(R.string.res_won)
+        else -> stringResource(R.string.res_other_won, playerName(result.winners.first()))
     }
     val subtitle = when (result.reason) {
-        EndReason.TIMEOUT -> "Tempo scaduto"
-        EndReason.LAST_STANDING -> "Hai assorbito tutte le altre folle"
-        EndReason.PLAYER_ELIMINATED -> "La tua folla è stata assorbita"
+        EndReason.TIMEOUT -> stringResource(R.string.sub_timeout)
+        EndReason.LAST_STANDING -> stringResource(R.string.sub_last_standing)
+        EndReason.PLAYER_ELIMINATED -> stringResource(R.string.sub_eliminated)
         EndReason.MONEY_MAJORITY ->
-            if (0 in result.winners) "Hai raccolto i 2/3 del denaro" else "Ha raccolto i 2/3 del denaro"
+            if (0 in result.winners) stringResource(R.string.sub_money_you) else stringResource(R.string.sub_money_other)
     }
     Box(
         // Lo sfondo intercetta i tocchi: il joystick sotto resta inattivo.
@@ -801,15 +943,25 @@ private fun ResultOverlay(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, color = Ui.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    title.uppercase(currentLocale()),
+                    color = Ui.Text,
+                    fontSize = 36.sp,
+                    // interlinea esplicita: con il carattere condensato le righe si accavallavano
+                    lineHeight = 42.sp,
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Black,
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                    letterSpacing = 1.sp,
+                )
                 Text(subtitle, color = Ui.TextMuted, fontSize = 14.sp)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                SectionLabel("Punteggio")
+                SectionLabel(stringResource(R.string.label_score))
                 Text("${result.peakSizes[0]}", color = Ui.Accent, fontSize = 44.sp, fontWeight = FontWeight.Bold, style = TabularNumbers)
                 if (lastRecordPosition >= 0) {
                     Text(
-                        "Nuovo record · ${lastRecordPosition + 1}° posto",
+                        stringResource(R.string.new_record, lastRecordPosition + 1),
                         color = Ui.Accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -830,7 +982,7 @@ private fun ResultOverlay(
                 Modifier.panel().padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                SectionLabel("Denaro")
+                SectionLabel(stringResource(R.string.label_money))
                 val cash = result.cash
                 cash.indices.sortedByDescending { cash[it] }.forEachIndexed { i, p ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -848,7 +1000,7 @@ private fun ResultOverlay(
                 }
             }
             NewMatchButtons(current, onRestart)
-            UiButton("Cambia gang", onClick = onChangeGang)
+            UiButton(stringResource(R.string.change_gang), onClick = onChangeGang)
             RecordsPanel(records, highlight = lastRecord?.takeIf { lastRecordPosition >= 0 })
         }
     }

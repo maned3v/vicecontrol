@@ -5,16 +5,16 @@ import kotlin.math.pow
 /** Colori del gioco in sRGB (0..255), convertiti in lineare per gli shader. */
 internal object Palette {
 
-    /** Indici della palette dei personaggi: 0 neutrali, 1..8 gang, 9 polizia, 10 corpo speciale. */
+    /** Indici della palette dei personaggi: 0 neutrali, 1..10 gang, 11 polizia, 12 corpo speciale. */
     const val NEUTRAL_RGB = 0xF2F2F2
     const val POLICE_BODY = 0x1D4ED8
     const val POLICE_HEAD = 0x93C5FD // testa azzurra: divisa riconoscibile, nessuna gang la usa
     const val SPECIAL_BODY = 0x1B2559
     const val SPECIAL_HEAD = 0x0A0A12
-    const val PALETTE_SIZE = 11
+    const val PALETTE_SIZE = 13
 
-    const val POLICE_COLOR = 9
-    const val SPECIAL_COLOR = 10
+    const val POLICE_COLOR = 11
+    const val SPECIAL_COLOR = 12
     const val MONEY_GREEN = 0x2FBF5B
     const val LAMP_RED = 0xFF2D2D
     const val LAMP_BLUE = 0x2D6BFF
@@ -52,7 +52,7 @@ internal object Palette {
     fun teamPalettesLinearRgba(gangs: List<Gang>): Pair<FloatArray, FloatArray> {
         val body = IntArray(PALETTE_SIZE) { NEUTRAL_RGB }
         val head = IntArray(PALETTE_SIZE) { NEUTRAL_RGB }
-        gangs.take(8).forEachIndexed { p, g -> body[p + 1] = g.body; head[p + 1] = g.head }
+        gangs.take(PALETTE_SIZE - 3).forEachIndexed { p, g -> body[p + 1] = g.body; head[p + 1] = g.head }
         body[POLICE_COLOR] = POLICE_BODY
         head[POLICE_COLOR] = POLICE_HEAD
         body[SPECIAL_COLOR] = SPECIAL_BODY

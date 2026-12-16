@@ -8,8 +8,10 @@ import kotlin.math.hypot
  * `cattiveria / (distanza + 10)`, così più un giocatore è cattivo più lo attira, anche da lontano.
  * Se nessun cattivo è in vista pattuglia gli incroci. Si muove alla stessa velocità dei bot.
  *
- * Ritirata: se una gang capace di abbattere agenti e più numerosa degli agenti attivi è entro
- * [threatRadius], la polizia scappa e non insegue nessuno finché non si è raggruppata (tutti gli
+ * La polizia non indietreggia davanti alle gang, nemmeno le più numerose: le attacca.
+ * Ritirata: solo quando è stata "mangiata", cioè quando restano [retreatThreshold] agenti o meno
+ * (capo compreso); allora scappa dalle gang che possono abbatterla e non insegue nessuno finché
+ * non si è raggruppata (tutti gli
  * agenti di nuovo attivi) e non è più in minoranza.
  */
 class PoliceController(private val world: CrowdWorld, private val force: PoliceForce) {
@@ -30,6 +32,9 @@ class PoliceController(private val world: CrowdWorld, private val force: PoliceF
     /** Distanza entro cui una gang più numerosa costringe la polizia alla ritirata. */
     val threatRadius: Float = vision * 0.5f
 
+    /** Agenti attivi (capo compreso) a cui o sotto cui la polizia si ritira: un quinto, almeno 2. */
+    val retreatThreshold: Int = maxOf(2, force.size / 5)
+
     private val cop = force.leader
     private var goalX = world.posX[cop]
     private var goalZ = world.posZ[cop]
@@ -44,12 +49,14 @@ class PoliceController(private val world: CrowdWorld, private val force: PoliceF
         val z = world.posZ[cop]
         replanTimer -= dt
         if (replanTimer <= 0f || hypot(goalX - x, goalZ - z) < 1.2f) {
-            val threat = nearestThreat(x, z)
-            if (threat >= 0) {
-                retreating = true
-                threatX = world.posX[threat]; threatZ = world.posZ[threat]
+            if (force.activeAgents <= retreatThreshold) {
+                retreating = true // decimata: resta il capo con pochi agenti
             } else if (retreating && force.activeAgents >= force.size) {
-                retreating = false // raggruppata e non più in minoranza
+                retreating = false // raggruppata: torna all'attacco
+            }
+            if (retreating) {
+                val threat = nearestThreat(x, z)
+                if (threat >= 0) { threatX = world.posX[threat]; threatZ = world.posZ[threat] }
             }
 
             val (tx, tz) = if (retreating) {
@@ -82,7 +89,7 @@ class PoliceController(private val world: CrowdWorld, private val force: PoliceF
 
     /**
      * Gang più vicina entro [threatRadius] che può abbattere agenti ed è più numerosa degli
-     * agenti attivi, oppure -1.
+     * agenti attivi, oppure -1 (durante la ritirata è la gang da cui scappare).
      */
     fun nearestThreat(x: Float, z: Float): Int {
         var best = -1
@@ -108,11 +115,13 @@ class PoliceController(private val world: CrowdWorld, private val force: PoliceF
 
     /** Giocatore cattivo e visibile con l'attrazione più alta, oppure -1. */
     fun chooseTarget(x: Float, z: Float): Int {
+        // Il corpo speciale punta sempre la gang dominante, ovunque sia.
+        if (force.kind == ForceKind.SPECIAL) return force.wantedPlayer.takeIf { it >= 0 && world.alive[it] } ?: -1
         if (world.policeInGrace) return -1
         var best = -1
         var bestScore = 0f
         for (p in 0 until world.playerCount) {
-            if (!world.alive[p] || !force.targets(world.reputation[p])) continue
+            if (!world.alive[p] || !force.targets(p, world.reputation[p])) continue
             val d = hypot(world.posX[p] - x, world.posZ[p] - z)
             if (d > vision) continue
             val score = -world.reputation[p] / (d + 10f)

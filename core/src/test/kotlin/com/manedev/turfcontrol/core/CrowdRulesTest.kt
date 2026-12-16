@@ -161,6 +161,33 @@ class CrowdRulesTest {
     }
 
     @Test
+    fun `un capo rimasto solo si cattura al contatto visivo`() {
+        val w = world(players = 3, entities = 7)
+        // folla 0: 0, 3, 4 (3); giocatore 2 senza folla; giocatore 1 lontano con 5, 6
+        w.setup(3 to 0, 4 to 0, 5 to 1, 6 to 1)
+        w.place(1, 40f, 40f); w.place(5, 41f, 40f); w.place(6, 39f, 40f)
+        w.place(0, -30f); w.place(4, -31f)
+        // il capo 2 è disegnato più grande: i corpi si toccano già a ~0.62 m
+        w.place(3, 0f); w.place(2, 0.68f)
+        w.velX.fill(0f); w.velZ.fill(0f)
+        w.step(dt)
+        assertFalse(w.alive[2], "il capo solo va catturato al contatto")
+    }
+
+    @Test
+    fun `i seguaci stanno vicini al capo anche mentre corre`() {
+        val cfg = WorldConfig(playerCount = 1, entityCount = 21, initialFollowers = 20, seed = 2,
+            policeSize = 0, lootEnabled = false, neutralRespawnPerSecond = 0f)
+        val w = CrowdWorld(city, cfg)
+        w.inputX = 1f
+        repeat(120) { w.step(dt) }
+        var sum = 0f
+        for (i in 1 until w.count) sum += kotlin.math.hypot(w.posX[i] - w.posX[0], w.posZ[i] - w.posZ[0])
+        val avg = sum / (w.count - 1)
+        assertTrue(avg < 2.2f, "distanza media dal capo in corsa troppo alta: $avg")
+    }
+
+    @Test
     fun `eliminare l'ultimo avversario termina la partita`() {
         val w = world(players = 2, entities = 4)
         w.setup(2 to 0, 3 to 0)
@@ -297,7 +324,8 @@ class CrowdRulesTest {
             }
             assertTrue(w.count <= w.capacity)
             assertTrue((1 until w.playerCount).all { moved[it] }, "seed $seed: un bot non si è mosso")
-            val bots = (1 until w.playerCount).sumOf { w.crowdSize[it] }
+            // Folla massima raggiunta: i bot possono essere stati eliminati o arrestati prima della fine.
+            val bots = (1 until w.playerCount).sumOf { w.peakCrowdSize[it] }
             assertTrue(bots > 7 * 6, "seed $seed: i bot non hanno raccolto neutrali ($bots)")
         }
     }

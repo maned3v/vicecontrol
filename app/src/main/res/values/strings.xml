@@ -1,8 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Testi dell'interfaccia: inglese (lingua predefinita). L'italiano è in values-it. -->
 <resources>
-    <string name="app_name">Turf Control</string>
+    <string name="app_name" translatable="false">Turf Control</string>
 
-    <string name="difficulty_easy">Facile</string>
-    <string name="difficulty_normal">Normale</string>
-    <string name="difficulty_hard">Difficile</string>
+    <string name="difficulty_easy">Easy</string>
+    <string name="difficulty_normal">Normal</string>
+    <string name="difficulty_hard">Hard</string>
+
+    <!-- HUD -->
+    <string name="hud_police_in">POLICE IN %1$s</string>
+    <string name="btn_reset">Reset</string>
+    <string name="btn_options">Options</string>
+    <string name="btn_close">Close</string>
+    <string name="btn_records">Records</string>
+    <string name="warn_police">Police on your tail</string>
+    <string name="warn_special">Special unit on your tail</string>
+    <string name="row_police">Police</string>
+    <string name="row_police_retreat">Police · retreat</string>
+    <string name="row_special">Special unit</string>
+    <string name="money_footer">On the ground %1$s · win at %2$s</string>
+    <!-- Valuta dei bottini: %1$s è l'importo già formattato (es. 125K o 667,000). -->
+    <string name="currency_format">$%1$s</string>
+
+    <!-- Selettore della gang -->
+    <string name="pick_gang">Choose your gang</string>
+    <string name="change_gang">Change gang</string>
+    <string name="new_match">New match</string>
+
+    <!-- Opzioni -->
+    <string name="settings_entities">Starting entities</string>
+    <string name="settings_duration">Duration</string>
+    <string name="settings_shadows">Shadows</string>
+
+    <!-- Record -->
+    <string name="records_title">Your records</string>
+    <string name="records_empty">No finished matches yet.</string>
+    <string name="col_points">Points</string>
+    <string name="col_level">Level</string>
+    <string name="col_result">Result</string>
+    <string name="col_date">Date</string>
+    <string name="result_won">Won</string>
+
+    <!-- Fine partita -->
+    <string name="res_eliminated">You were eliminated</string>
+    <string name="res_tie">Tied for first place</string>
+    <string name="res_won">You won</string>
+    <string name="res_other_won">%1$s won</string>
+    <string name="sub_timeout">Time\'s up</string>
+    <string name="sub_last_standing">You absorbed every other crowd</string>
+    <string name="sub_eliminated">Your crowd was absorbed</string>
+    <string name="sub_money_you">You collected 2/3 of the money</string>
+    <string name="sub_money_other">They collected 2/3 of the money</string>
+    <string name="label_score">Score</string>
+    <string name="label_money">Money</string>
+    <string name="new_record">New record · #%1$d</string>
+
+    <!-- Descrizioni delle gang, nell'ordine degli id (0..9) -->
+    <string-array name="gang_descriptions">
+        <item>Nightclubs and street races on the waterfront.</item>
+        <item>Street gang of the palm-lined neighborhoods.</item>
+        <item>Swamp smugglers, rough and aggressive.</item>
+        <item>Port traffickers with fast powerboats.</item>
+        <item>Flashy criminals running hotels and casinos.</item>
+        <item>Biker club ruling the coastal roads and bridges.</item>
+        <item>Suburban youth gang: graffiti, dirt bikes and chaos.</item>
+        <item>Racket of the docks and containers.</item>
+        <item>Unpredictable crew of muscle cars and fast raids.</item>
+        <item>Outlaws of the islands and ocean bridges.</item>
+    </string-array>
 </resources>

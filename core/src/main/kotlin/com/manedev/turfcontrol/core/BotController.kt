@@ -73,13 +73,12 @@ class BotController(private val world: CrowdWorld) {
         }
         // Un bot ricercato scappa dai corpi di polizia che lo cercano, se non è abbastanza grande
         // da affrontarli (l'indice della minaccia è quello dell'entità capo).
-        if (!world.policeInGrace) {
-            for (f in world.forces) {
-                if (!f.active || !f.targets(world.reputation[p]) || world.canFight(f, p)) continue
-                val cop = f.leader
-                val d = dist(x, z, world.posX[cop], world.posZ[cop])
-                if (d < profile.fleeRadius * POLICE_FLEE_FACTOR && (threat < 0 || d < threatD)) { threat = cop; threatD = d }
-            }
+        for (f in world.forces) {
+            if (!f.active || (f.kind == ForceKind.REGULAR && world.policeInGrace)) continue
+            if (!f.targets(p, world.reputation[p]) || world.canFight(f, p)) continue
+            val cop = f.leader
+            val d = dist(x, z, world.posX[cop], world.posZ[cop])
+            if (d < profile.fleeRadius * POLICE_FLEE_FACTOR && (threat < 0 || d < threatD)) { threat = cop; threatD = d }
         }
 
         when {

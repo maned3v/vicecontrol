@@ -102,8 +102,8 @@ class LootTest {
         w.setup(12 to 0, 13 to 0, 14 to 1)
         w.reputation[2] = -1f
         w.place(0, -40f); w.place(12, -41f); w.place(13, -39f); w.place(1, 40f, 40f); w.place(14, 41f, 40f)
-        w.place(4, 10f); w.place(2, 10.5f) // l'agente 4 accanto al leader del giocatore 2
-        w.step(dt)
+        // l'agente 4 accanto al leader del giocatore 2 per 1.2 s (gli arresti maturano nel tempo)
+        repeat(72) { w.place(4, 10f); if (w.alive[2]) w.place(2, 10.5f); w.step(dt) }
         assertFalse(w.alive[2])
         assertEquals(0, w.cash[2])
         val drop = w.loot.single()
