@@ -48,7 +48,7 @@
     <string name="res_other_won">%1$s won</string>
     <string name="sub_timeout">Time\'s up</string>
     <string name="sub_last_standing">You absorbed every other crowd</string>
-    <string name="sub_eliminated">Your crowd was absorbed</string>
+    <string name="sub_eliminated">Your gang was captured</string>
     <string name="sub_money_you">You collected 2/3 of the money</string>
     <string name="sub_money_other">They collected 2/3 of the money</string>
     <string name="label_score">Score</string>
@@ -86,4 +86,10 @@
     <string name="onb_special_text">If a gang grows bigger than all the others combined, a dark blue special unit is sent after it, and only it, to rebalance the match. It leaves when that gang shrinks back.</string>
     <string name="onb_controls_title">Controls</string>
     <string name="onb_controls_text">Drag anywhere on the screen to move your leader: your crowd follows. Use Reset to start over, Options for match settings and Records for your best scores.</string>
+    <string name="toggle_on">On</string>
+    <string name="toggle_off">Off</string>
+    <string name="label_ranking">Ranking</string>
+    <string name="col_gang">Gang</string>
+    <string name="col_crowd">Members</string>
+    <string name="col_rep">Rep.</string>
 </resources>

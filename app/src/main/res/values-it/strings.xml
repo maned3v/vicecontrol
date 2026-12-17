@@ -46,7 +46,7 @@
     <string name="res_other_won">Ha vinto %1$s</string>
     <string name="sub_timeout">Tempo scaduto</string>
     <string name="sub_last_standing">Hai assorbito tutte le altre folle</string>
-    <string name="sub_eliminated">La tua folla è stata assorbita</string>
+    <string name="sub_eliminated">La tua gang è stata catturata</string>
     <string name="sub_money_you">Hai raccolto i 2/3 del denaro</string>
     <string name="sub_money_other">Ha raccolto i 2/3 del denaro</string>
     <string name="label_score">Punteggio</string>
@@ -84,4 +84,10 @@
     <string name="onb_special_text">Se una gang diventa più numerosa di tutte le altre insieme, un corpo speciale blu scuro viene mandato contro di lei, e solo contro di lei, per riequilibrare la partita. Se ne va quando quella gang torna a ridursi.</string>
     <string name="onb_controls_title">Comandi</string>
     <string name="onb_controls_text">Trascina il dito in qualsiasi punto dello schermo per muovere il tuo capo: la folla lo segue. Usa Reset per ricominciare, Opzioni per le impostazioni della partita e Record per i tuoi migliori punteggi.</string>
+    <string name="toggle_on">Sì</string>
+    <string name="toggle_off">No</string>
+    <string name="label_ranking">Classifica</string>
+    <string name="col_gang">Gang</string>
+    <string name="col_crowd">Membri</string>
+    <string name="col_rep">Rep.</string>
 </resources>
