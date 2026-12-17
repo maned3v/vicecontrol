@@ -164,6 +164,10 @@ class GameRenderer(
 
     private var running = false
     private var lastFrameNanos = 0L
+
+    /** true: la scena resta disegnata ma la partita è ferma (menu aperti sopra il gioco). */
+    @Volatile
+    var simulationPaused: Boolean = false
     private var timeSeconds = 0f
     private var camX = 0f
     private var camZ = 0f
@@ -270,7 +274,7 @@ class GameRenderer(
         characterInstance.setParameter("paletteHead", MaterialInstance.FloatElement.FLOAT4, head, 0, Palette.PALETTE_SIZE)
     }
 
-    fun newMatch(entityCount: Int, durationSeconds: Float, difficulty: Difficulty, gangs: List<Gang>) {
+    fun newMatch(entityCount: Int, durationSeconds: Float, difficulty: Difficulty, gangs: List<Gang>, botFactor: Float = 1f) {
         setGangs(gangs)
         val n = entityCount.coerceIn(WorldConfig.MAX_PLAYERS, MAX_ENTITIES)
         world = CrowdWorld(
@@ -280,11 +284,11 @@ class GameRenderer(
                 maxEntities = min(n * 2, MAX_ENTITIES),
                 durationSeconds = durationSeconds,
                 seed = System.nanoTime(),
-                bots = BotProfile.of(difficulty),
+                bots = BotProfile.of(difficulty).adapted(botFactor),
             ),
         )
         resultPublished = false
-        Logger.i(TAG, "Nuova partita: $n entità, ${durationSeconds.toInt()} s, difficoltà $difficulty")
+        Logger.i(TAG, "Nuova partita: $n entità, ${durationSeconds.toInt()} s, difficoltà $difficulty, forza bot ×$botFactor")
     }
 
     fun setInput(x: Float, z: Float) {
@@ -360,7 +364,7 @@ class GameRenderer(
         timeSeconds += dt
 
         val simStart = System.nanoTime()
-        stepper.advance(dt) { world.step(it) }
+        if (!simulationPaused) stepper.advance(dt) { world.step(it) }
         val simNanos = System.nanoTime() - simStart
 
         uploadInstanceData()

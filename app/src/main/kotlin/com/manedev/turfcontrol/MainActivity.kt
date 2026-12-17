@@ -94,7 +94,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.style.TextOverflow
 import com.manedev.turfcontrol.core.Difficulty
+import com.manedev.turfcontrol.core.DifficultyAdaptation
 import com.manedev.turfcontrol.core.HighScore
+import com.manedev.turfcontrol.core.Logger
 import com.manedev.turfcontrol.core.Loot
 import com.manedev.turfcontrol.core.WorldConfig
 import java.text.DateFormat
@@ -115,26 +117,27 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val ENTITY_OPTIONS = intArrayOf(250, 500, 1000, 2000, 4000)
+private val ENTITY_OPTIONS = intArrayOf(300, 500, 1000, 2000, 4000)
 private val DURATION_OPTIONS = intArrayOf(60, 180, 300, 600)
 private const val PREFS = "turfcontrol"
 private const val PREF_GANG = "gang"
 private const val PREF_ONBOARDING = "onboarding_seen"
+private fun prefAdapt(d: Difficulty) = "adapt_${d.name}"
 
 // --- Stile dell'interfaccia: superfici scure e sobrie, un solo accento tenue, niente gradienti.
 private object Ui {
     // Stile "casual game": blu saturi, bordi blu notte spessi, giallo e verde per le azioni.
     val Surface = Color(0xFF2D6FE3)       // pannelli dei menu (blu saturo)
     val SurfaceRaised = Color(0xFF3C82F0) // bottoni secondari (blu)
-    val HudSurface = Color(0x8C16173F)    // HUD in gioco: indaco scuro molto trasparente
+    val HudSurface = Color(0x8C121B38)    // HUD in gioco: blu notte molto trasparente
     val HudBorder = Color(0x38FFFFFF)     // bordi leggeri dell'HUD
-    val Backdrop = Color(0xFF2A2C6C)      // sfondo indaco delle schermate (con scacchi)
-    val PanelBody = Color(0xEB1B1C4C)     // corpo dei pannelli: indaco scuro
+    val Backdrop = Color(0xFF223160)      // sfondo blu delle schermate (con scacchi)
+    val PanelBody = Color(0xEB131C3A)     // corpo dei pannelli: blu notte, come l'HUD
     val Card = Color(0xFF2F7DE8)          // schede blu acceso
     val CardBorder = Color(0xFF7DBDFF)    // bordo chiaro delle schede
     val HudRaised = Color(0xF03C82F0)
     val Ink = Color(0xFF0E1838)           // contorni e bordi spessi
-    val PanelDeep = Color(0xFF3A3D8C)     // riquadri neutri (posizioni oltre il podio)
+    val PanelDeep = Color(0xFF34497C)     // riquadri neutri (posizioni oltre il podio)
     val Header = Color(0xFF0C0C12)        // testate dei pannelli: nere
     val Coral = Color(0xFFFFC928)         // titoli in evidenza (giallo)
     val Peach = Color(0xFFFFE27A)         // etichette di sezione (giallo chiaro)
@@ -147,7 +150,7 @@ private object Ui {
     val AccentSoft = Color(0x55FFC928)    // evidenziazioni
     val Green = Color(0xFF6CCB2F)
     val Red = Color(0xFFE63B3B)
-    val Scrim = Color(0xF52A2C6C)
+    val Scrim = Color(0xF5223160)
     val Shape = RoundedCornerShape(14.dp)
     val ButtonShape = RoundedCornerShape(12.dp)
 
@@ -415,8 +418,10 @@ private enum class ButtonTone(val face: Color, val lip: Color, val shine: Color)
     YELLOW(Color(0xFFFFC928), Color(0xFFD08B00), Color(0x66FFFFFF)),
     GREEN(Color(0xFF6CCB2F), Color(0xFF3E8E12), Color(0x55FFFFFF)),
     BLUE(Color(0xFF3C82F0), Color(0xFF2350A8), Color(0x44FFFFFF)),
-    NAVY(Color(0x9926296E), Color(0x99101233), Color(0x1AFFFFFF)),
-    DEEP(Color(0xFF1B3F8F), Color(0xFF102A63), Color(0x22FFFFFF)),
+    NAVY(Color(0x99213160), Color(0x990E1530), Color(0x1AFFFFFF)),
+    DEEP(Color(0xFF1F2D50), Color(0xFF111A31), Color(0x1AFFFFFF)),
+    // blu spento per i bottoni dentro le opzioni in gioco, in linea con l'HUD
+    MUTED(Color(0xFF2C4675), Color(0xFF172846), Color(0x22FFFFFF)),
 }
 
 /**
@@ -519,16 +524,57 @@ private fun GameScreen() {
     var records by remember { mutableStateOf(store.load().entries) }
     var lastRecord by remember { mutableStateOf<HighScore?>(null) }
     var lastRecordPosition by remember { mutableIntStateOf(-1) }
+    // Adattamento automatico per livello e valore usato nella partita in corso.
+    var adaptations by remember {
+        mutableStateOf(Difficulty.entries.associateWith { DifficultyAdaptation.decode(prefs.getString(prefAdapt(it), null)) })
+    }
+    var matchAdapt by remember { mutableIntStateOf(0) }
+    // Cambio di adattamento appena avvenuto (vecchia e nuova percentuale), mostrato a fine partita.
+    var adaptChange by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val renderer = remember { GameRenderer(context.applicationContext) { stats = it } }
 
     fun restart(d: Difficulty, closePicker: Boolean = true) {
         difficulty = d
         gangs = Gangs.forMatch(playerGang, WorldConfig.MAX_PLAYERS)
-        renderer.newMatch(entityCount, duration, d, gangs)
+        val adapt = adaptations.getValue(d)
+        matchAdapt = adapt.percent
+        adaptChange = null
+        renderer.newMatch(entityCount, duration, d, gangs, adapt.factor)
         stats = stats.copy(result = null)
         showSettings = false
         showRecords = false
         if (closePicker) showGangPicker = false
+    }
+
+    // Pannello delle opzioni: nell'HUD durante la partita, sopra la schermata finale dopo.
+    @Composable
+    fun OptionsPanel() {
+        SettingsPanel(
+            stats = stats,
+            entityCount = entityCount,
+            duration = duration,
+            shadows = shadows,
+            current = difficulty,
+            onEntityCount = { entityCount = it },
+            onDuration = { duration = it },
+            onShadows = { shadows = it; renderer.setShadowsEnabled(it) },
+            onRestart = ::restart,
+            onChangeGang = { showGangPicker = true; showSettings = false },
+            onHowTo = { showOnboarding = true; showSettings = false },
+            adaptations = adaptations,
+            onResetAdapt = {
+                adaptations = Difficulty.entries.associateWith { DifficultyAdaptation() }
+                prefs.edit { Difficulty.entries.forEach { remove(prefAdapt(it)) } }
+                Logger.i("Adapt", "Adattamento della difficoltà azzerato")
+            },
+        )
+    }
+
+    // Con un menu aperto sopra il gioco la partita è in pausa: nessuno ti cattura mentre cambi le opzioni.
+    val menuOpen = showSettings || showRecords || showOnboarding || showGangPicker
+    LaunchedEffect(menuOpen) {
+        renderer.simulationPaused = menuOpen
+        Logger.i("Game", if (menuOpen) "Partita in pausa (menu aperto)" else "Partita ripresa")
     }
 
     // Prima partita: allinea le gang del renderer con quelle mostrate nell'interfaccia,
@@ -547,7 +593,17 @@ private fun GameScreen() {
             difficulty = difficulty,
             won = 0 in result.winners,
             timestampMillis = System.currentTimeMillis(),
+            adaptPercent = matchAdapt,
         )
+        // Solo le partite finite contano per l'adattamento (Reset e cambi di livello no).
+        val before = adaptations.getValue(difficulty)
+        val after = before.record(entry.won)
+        adaptations = adaptations + (difficulty to after)
+        prefs.edit { putString(prefAdapt(difficulty), after.encode()) }
+        if (after.percent != before.percent) {
+            adaptChange = before.percent to after.percent
+            Logger.i("Adapt", "Difficoltà $difficulty adattata: ${before.percent}% -> ${after.percent}%")
+        }
         val (table, position) = store.add(entry)
         records = table.entries
         lastRecord = entry
@@ -600,7 +656,7 @@ private fun GameScreen() {
                                 tabular = true,
                             )
                             OutlinedText(
-                                difficultyLabel(difficulty).uppercase(currentLocale()),
+                                (difficultyLabel(difficulty) + adaptSuffix(matchAdapt)).uppercase(currentLocale()),
                                 color = difficultyColor(difficulty),
                                 fontSize = 11.sp,
                                 outlineWidth = 2.dp,
@@ -639,20 +695,8 @@ private fun GameScreen() {
                     }
                 }
 
-                if (showSettings) {
-                    SettingsPanel(
-                        stats = stats,
-                        entityCount = entityCount,
-                        duration = duration,
-                        shadows = shadows,
-                        current = difficulty,
-                        onEntityCount = { entityCount = it },
-                        onDuration = { duration = it },
-                        onShadows = { shadows = it; renderer.setShadowsEnabled(it) },
-                        onRestart = ::restart,
-                        onChangeGang = { showGangPicker = true; showSettings = false },
-                        onHowTo = { showOnboarding = true; showSettings = false },
-                    )
+                if (showSettings && result == null) {
+                    OptionsPanel()
                 }
                 if (showRecords) {
                     RecordsPanel(records, highlight = null)
@@ -674,9 +718,26 @@ private fun GameScreen() {
                     current = difficulty,
                     lastRecord = lastRecord,
                     lastRecordPosition = lastRecordPosition,
+                    adaptChange = adaptChange,
                     onRestart = ::restart,
                     onChangeGang = { showGangPicker = true },
+                    onOptions = { showSettings = true },
                 )
+                if (showSettings) {
+                    Box(
+                        Modifier.fillMaxSize().menuBackdrop(Ui.Scrim).pointerInput(Unit) { detectDragGestures { _, _ -> } },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            Modifier.safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            OptionsPanel()
+                            UiButton(stringResource(R.string.btn_close), onClick = { showSettings = false }, icon = HudIcon.CLOSE)
+                        }
+                    }
+                }
             }
 
             if (showGangPicker) {
@@ -969,13 +1030,16 @@ private fun ScoreRow(rank: Int, s: PlayerScore, compact: Boolean = false) {
 
 /** Tre bottoni per una nuova partita; il livello in corso è l'azione primaria. */
 @Composable
-private fun NewMatchButtons(current: Difficulty, onRestart: (Difficulty) -> Unit) {
+private fun NewMatchButtons(current: Difficulty, onRestart: (Difficulty) -> Unit, tone: ButtonTone = ButtonTone.BLUE) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.new_match))
         // i tre livelli si dividono la larghezza in parti uguali: le etichette stanno intere in ogni lingua
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (d in Difficulty.entries) {
-                UiButton(difficultyLabel(d), onClick = { onRestart(d) }, primary = d == current, modifier = Modifier.weight(1f), fill = true)
+                UiButton(
+                    difficultyLabel(d), onClick = { onRestart(d) }, modifier = Modifier.weight(1f), fill = true,
+                    tone = if (d == current) ButtonTone.YELLOW else tone,
+                )
             }
         }
     }
@@ -1008,7 +1072,12 @@ private fun RecordsPanel(records: List<HighScore>, highlight: HighScore?) {
                 RankBadge(i + 1, 20.dp)
                 Spacer(Modifier.width(8.dp))
                 OutlinedText("${r.score}", fontSize = 15.sp, outlineWidth = 2.dp, tabular = true, modifier = Modifier.width(60.dp))
-                Text(difficultyLabel(r.difficulty), color = difficultyColor(r.difficulty), fontSize = 13.sp, modifier = Modifier.width(80.dp))
+                Column(Modifier.width(80.dp)) {
+                    Text(difficultyLabel(r.difficulty), color = difficultyColor(r.difficulty), fontSize = 13.sp, maxLines = 1)
+                    if (r.adaptPercent != 0) {
+                        Text(DifficultyAdaptation.label(r.adaptPercent), color = Ui.TextMuted, fontSize = 10.sp, maxLines = 1)
+                    }
+                }
                 Text(
                     if (r.won) stringResource(R.string.result_won) else "—",
                     color = if (r.won) Ui.Gold else Ui.TextFaint, fontSize = 13.sp, modifier = Modifier.width(56.dp),
@@ -1032,6 +1101,8 @@ private fun SettingsPanel(
     onRestart: (Difficulty) -> Unit,
     onChangeGang: () -> Unit,
     onHowTo: () -> Unit,
+    adaptations: Map<Difficulty, DifficultyAdaptation>,
+    onResetAdapt: () -> Unit,
 ) {
     GamePanel(stringResource(R.string.btn_options).uppercase(currentLocale()), Modifier.fillMaxWidth()) {
         SectionLabel(stringResource(R.string.settings_entities))
@@ -1048,10 +1119,34 @@ private fun SettingsPanel(
             Spacer(Modifier.width(6.dp))
             ChoiceChip(stringResource(R.string.toggle_off), selected = !shadows) { onShadows(false) }
         }
-        NewMatchButtons(current, onRestart)
+        SectionLabel(stringResource(R.string.settings_adapt))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (d in Difficulty.entries) {
+                    val pct = adaptations[d]?.percent ?: 0
+                    Column {
+                        Text(difficultyLabel(d), color = difficultyColor(d), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        OutlinedText(
+                            if (pct == 0) "0%" else DifficultyAdaptation.label(pct),
+                            color = when {
+                                pct > 0 -> Ui.Bad
+                                pct < 0 -> Ui.Good
+                                else -> Ui.Text
+                            },
+                            fontSize = 15.sp,
+                            outlineWidth = 2.dp,
+                            tabular = true,
+                        )
+                    }
+                }
+            }
+            UiButton(stringResource(R.string.adapt_reset), onClick = onResetAdapt, small = true, tone = ButtonTone.DEEP)
+        }
+        Text(stringResource(R.string.adapt_note), color = Ui.TextMuted, fontSize = 11.sp, style = BodyText.copy(shadow = null))
+        NewMatchButtons(current, onRestart, ButtonTone.MUTED)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            UiButton(stringResource(R.string.change_gang), onClick = onChangeGang, modifier = Modifier.weight(1f), fill = true)
-            UiButton(stringResource(R.string.howto_button), onClick = onHowTo, modifier = Modifier.weight(1f), fill = true)
+            UiButton(stringResource(R.string.change_gang), onClick = onChangeGang, modifier = Modifier.weight(1f), fill = true, tone = ButtonTone.MUTED)
+            UiButton(stringResource(R.string.howto_button), onClick = onHowTo, modifier = Modifier.weight(1f), fill = true, tone = ButtonTone.MUTED)
         }
         Text(
             String.format(
@@ -1079,8 +1174,10 @@ private fun ResultOverlay(
     current: Difficulty,
     lastRecord: HighScore?,
     lastRecordPosition: Int,
+    adaptChange: Pair<Int, Int>?,
     onRestart: (Difficulty) -> Unit,
     onChangeGang: () -> Unit,
+    onOptions: () -> Unit,
 ) {
     val title = when {
         result.reason == EndReason.PLAYER_ELIMINATED -> stringResource(R.string.res_eliminated)
@@ -1116,6 +1213,17 @@ private fun ResultOverlay(
                     textAlign = TextAlign.Center,
                 )
                 OutlinedText(subtitle, fontSize = 15.sp, outlineWidth = 2.5.dp, textAlign = TextAlign.Center)
+                if (adaptChange != null) {
+                    val (old, new) = adaptChange
+                    val pct = if (new == 0) "0%" else DifficultyAdaptation.label(new)
+                    OutlinedText(
+                        stringResource(if (new > old) R.string.adapt_up else R.string.adapt_down, difficultyLabel(current), pct),
+                        color = Ui.Peach,
+                        fontSize = 13.sp,
+                        outlineWidth = 2.dp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 SectionLabel(stringResource(R.string.label_score))
@@ -1155,11 +1263,18 @@ private fun ResultOverlay(
                 }
             }
             NewMatchButtons(current, onRestart)
-            UiButton(stringResource(R.string.change_gang), onClick = onChangeGang)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                UiButton(stringResource(R.string.change_gang), onClick = onChangeGang, modifier = Modifier.weight(1f), fill = true)
+                UiButton(stringResource(R.string.btn_options), onClick = onOptions, modifier = Modifier.weight(1f), fill = true, icon = HudIcon.OPTIONS)
+            }
             RecordsPanel(records, highlight = lastRecord?.takeIf { lastRecordPosition >= 0 })
         }
     }
 }
+
+/** " +10%" accanto al nome del livello, vuoto senza adattamento. */
+private fun adaptSuffix(percent: Int): String =
+    if (percent == 0) "" else " " + DifficultyAdaptation.label(percent)
 
 private fun formatClock(seconds: Float): String {
     val s = kotlin.math.ceil(seconds).toInt().coerceAtLeast(0)

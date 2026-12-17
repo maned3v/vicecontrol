@@ -6,19 +6,22 @@ package com.manedev.turfcontrol.core
  * @property score folla più grande raggiunta dal giocatore nella partita.
  * @property won true se il giocatore era tra i vincitori.
  * @property timestampMillis momento di fine partita (epoch, UTC).
+ * @property adaptPercent adattamento automatico della difficoltà durante la partita (es. +10).
  */
 data class HighScore(
     val score: Int,
     val difficulty: Difficulty,
     val won: Boolean,
     val timestampMillis: Long,
+    val adaptPercent: Int = 0,
 )
 
 /**
  * Classifica personale: tiene i [capacity] punteggi migliori, dal più alto al più basso.
  * A parità di punteggio resta davanti quello ottenuto prima.
  *
- * Formato di salvataggio: una riga per punteggio, `score;DIFFICULTY;won;timestamp`.
+ * Formato di salvataggio: una riga per punteggio, `score;DIFFICULTY;won;timestamp;adapt`
+ * (le righe salvate prima dell'adattamento hanno 4 campi e valgono come adattamento 0).
  * Le righe non valide vengono scartate (e segnalate nel log) invece di far fallire la lettura.
  */
 class HighScoreTable(private val capacity: Int = 10) {
@@ -37,7 +40,7 @@ class HighScoreTable(private val capacity: Int = 10) {
     }
 
     fun encode(): String = items.joinToString("\n") {
-        "${it.score};${it.difficulty.name};${it.won};${it.timestampMillis}"
+        "${it.score};${it.difficulty.name};${it.won};${it.timestampMillis};${it.adaptPercent}"
     }
 
     companion object {
@@ -48,12 +51,13 @@ class HighScoreTable(private val capacity: Int = 10) {
             text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
                 val parsed = runCatching {
                     val parts = line.split(';')
-                    require(parts.size == 4) { "campi attesi 4, trovati ${parts.size}" }
+                    require(parts.size == 4 || parts.size == 5) { "campi attesi 4 o 5, trovati ${parts.size}" }
                     HighScore(
                         score = parts[0].toInt(),
                         difficulty = Difficulty.valueOf(parts[1]),
                         won = parts[2].toBooleanStrict(),
                         timestampMillis = parts[3].toLong(),
+                        adaptPercent = parts.getOrNull(4)?.toInt() ?: 0,
                     )
                 }
                 parsed.onSuccess { table.add(it) }

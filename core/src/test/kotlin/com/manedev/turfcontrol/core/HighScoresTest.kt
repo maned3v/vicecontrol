@@ -50,3 +50,13 @@ class HighScoresTest {
         assertEquals(listOf(100, 70), table.entries.map { it.score })
     }
 }
+
+class HighScoresAdaptTest {
+    @Test
+    fun `conserva l'adattamento e legge le righe vecchie a 4 campi`() {
+        val t = HighScoreTable()
+        t.add(HighScore(120, Difficulty.HARD, true, 42L, adaptPercent = 10))
+        val back = HighScoreTable.decode(t.encode() + "\n80;EASY;false;7")
+        assertEquals(listOf(10, 0), back.entries.map { it.adaptPercent })
+    }
+}

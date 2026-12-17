@@ -97,7 +97,7 @@ class SpecialPoliceTest {
     @Test
     fun `il corpo speciale arresta la gang dominante e da piu lontano della polizia ordinaria`() {
         val w = world()
-        assertEquals(w.policeReach * 1.25f, w.specialReach, 1e-4f)
+        assertEquals(w.policeReach * w.config.specialBonus, w.specialReach, 1e-4f)
         w.setup(intArrayOf(5, 30, 5))
         w.step(dt) // schiera il corpo speciale contro la gang 1
         val member = (8 until w.count).first { w.owner[it] == 1 }
@@ -110,11 +110,11 @@ class SpecialPoliceTest {
     @Test
     fun `il corpo speciale ha tanti agenti quanti la polizia ordinaria`() {
         for (d in Difficulty.entries) {
-            val cfg = WorldConfig(entityCount = 250, bots = BotProfile.of(d))
+            val cfg = WorldConfig(entityCount = 300, bots = BotProfile.of(d))
             assertEquals(cfg.policeSize, cfg.specialSize, "$d")
             // anche la partita più piccola ha posto per tutti (10 leader + 2 corpi di polizia)
             val w = CrowdWorld(city, cfg)
-            assertEquals(cfg.policeSize, w.specialPolice!!.size)
+            assertEquals(cfg.specialSize, w.specialPolice!!.size)
         }
     }
 

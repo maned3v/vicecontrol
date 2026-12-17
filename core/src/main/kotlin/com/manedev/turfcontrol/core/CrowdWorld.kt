@@ -56,8 +56,10 @@ data class WorldConfig(
     val specialSize: Int = policeSize,
     /** Il corpo speciale si ritira quando la gang dominante scende sotto questa frazione delle altre. */
     val specialRetreatRatio: Float = 0.85f,
-    /** Capacità di cattura del corpo speciale rispetto alla polizia ordinaria. */
+    /** Capacità di cattura (raggio e ritmo) del corpo speciale rispetto alla polizia ordinaria. */
     val specialBonus: Float = 1.25f,
+    /** Potenza della polizia ordinaria (raggio e ritmo degli arresti); il corpo speciale la moltiplica per [specialBonus]. */
+    val policePower: Float = 1.25f,
     /** Bottino in denaro (1 milione fisso) su auto, ombrelloni e gang. */
     val lootEnabled: Boolean = true,
 ) {
@@ -162,13 +164,13 @@ class CrowdWorld(val city: CityLayout, val config: WorldConfig) {
     /** Polizia ordinaria (null se disattivata). */
     val regularPolice: PoliceForce? = if (policeSize > 0) PoliceForce(
         ForceKind.REGULAR, POLICE, POLICE_DOWN, start = playerCount, size = policeSize,
-        reachFactor = 2f, rateFactor = 1f,
+        reachFactor = 2f * config.policePower, rateFactor = config.policePower,
     ) else null
 
     /** Corpo speciale (null se disattivato); schierato solo quando serve. */
     val specialPolice: PoliceForce? = if (specialSize > 0) PoliceForce(
         ForceKind.SPECIAL, SPECIAL, SPECIAL_DOWN, start = playerCount + policeSize, size = specialSize,
-        reachFactor = 2f * config.specialBonus, rateFactor = config.specialBonus,
+        reachFactor = 2f * config.policePower * config.specialBonus, rateFactor = config.policePower * config.specialBonus,
     ) else null
 
     val forces: List<PoliceForce> = listOfNotNull(regularPolice, specialPolice)

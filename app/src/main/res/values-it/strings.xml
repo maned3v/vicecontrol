@@ -90,4 +90,9 @@
     <string name="col_gang">Gang</string>
     <string name="col_crowd">Membri</string>
     <string name="col_rep">Rep.</string>
+    <string name="settings_adapt">Difficoltà adattiva</string>
+    <string name="adapt_reset">Azzera</string>
+    <string name="adapt_note">Dopo 3 vittorie o 3 sconfitte su 4 a un livello, i bot diventano più veloci e più bravi ad assorbire membri del 5%, oppure più deboli (fino a ±15%). Vale dalla prossima partita.</string>
+    <string name="adapt_up">%1$s: ora i bot sono più forti (%2$s)</string>
+    <string name="adapt_down">%1$s: ora i bot sono più deboli (%2$s)</string>
 </resources>

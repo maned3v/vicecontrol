@@ -92,4 +92,9 @@
     <string name="col_gang">Gang</string>
     <string name="col_crowd">Members</string>
     <string name="col_rep">Rep.</string>
+    <string name="settings_adapt">Adaptive difficulty</string>
+    <string name="adapt_reset">Reset</string>
+    <string name="adapt_note">After 3 wins or 3 losses out of 4 at a level, bots get 5% faster and better at absorbing members, or 5% weaker (up to ±15%). Applies from the next match.</string>
+    <string name="adapt_up">%1$s: bots are now stronger (%2$s)</string>
+    <string name="adapt_down">%1$s: bots are now weaker (%2$s)</string>
 </resources>
