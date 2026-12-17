@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Primo piano dell'icona adattiva (108x108 dp): grande bandiera azzurra con contorno scuro,
+<!-- Primo piano dell'icona adattiva (108x108 dp): grande bandiera ciano con contorno scuro,
      piantata sull'isolato conquistato. Dentro la zona sicura centrale (da 21 a 87). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#80120F18" android:pathData="M45,68a9,2.6 0,1 0,18 0a9,2.6 0,1 0,-18 0z" />
-    <path android:fillColor="#16131C" android:strokeColor="#16131C" android:strokeWidth="1" android:pathData="M50.5,25h3.4v43h-3.4z" />
-    <path android:fillColor="#9FC3CF" android:strokeColor="#16131C" android:strokeWidth="1.8" android:strokeLineJoin="round" android:pathData="M53.9,27.5C61,23.5 67,32 79,27.5L79,47.5C67,52 61,43.5 53.9,47.5z" />
-    <path android:fillColor="#F4EFEA" android:strokeColor="#16131C" android:strokeWidth="1" android:pathData="M52.2,21.6a3,3 0,1 1,0 6a3,3 0,1 1,0 -6z" />
+    <path android:fillColor="#800A1230" android:pathData="M45,68a9,2.6 0,1 0,18 0a9,2.6 0,1 0,-18 0z" />
+    <path android:fillColor="#0E1838" android:strokeColor="#0E1838" android:strokeWidth="1" android:pathData="M50.5,25h3.4v43h-3.4z" />
+    <path android:fillColor="#2BC8FF" android:strokeColor="#0E1838" android:strokeWidth="1.8" android:strokeLineJoin="round" android:pathData="M53.9,27.5C61,23.5 67,32 79,27.5L79,47.5C67,52 61,43.5 53.9,47.5z" />
+    <path android:fillColor="#FFFFFF" android:strokeColor="#0E1838" android:strokeWidth="1" android:pathData="M52.2,21.6a3,3 0,1 1,0 6a3,3 0,1 1,0 -6z" />
 </vector>
