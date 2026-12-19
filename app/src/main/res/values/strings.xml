@@ -85,7 +85,7 @@
     <string name="onb_special_title">The special unit</string>
     <string name="onb_special_text">If a gang grows bigger than all the others combined, a dark blue special unit is sent after it, and only it, to rebalance the match. It leaves when that gang shrinks back.</string>
     <string name="onb_controls_title">Controls</string>
-    <string name="onb_controls_text">Drag anywhere on the screen to move your leader: your crowd follows. Use Reset to start over, Options for match settings and Records for your best scores.</string>
+    <string name="onb_controls_text">Drag anywhere on the screen to move your leader: your crowd follows. Tap Menu to pause the match: from there you can start over, change the options or your gang, and see your best scores.</string>
     <string name="toggle_on">On</string>
     <string name="toggle_off">Off</string>
     <string name="label_ranking">Ranking</string>
@@ -97,4 +97,10 @@
     <string name="adapt_note">After 3 wins or 3 losses out of 4 at a level, bots get 5% faster and better at absorbing members, or 5% weaker (up to ±15%). Applies from the next match.</string>
     <string name="adapt_up">%1$s: bots are now stronger (%2$s)</string>
     <string name="adapt_down">%1$s: bots are now weaker (%2$s)</string>
+    <string name="cd_time">Time left %1$s, %2$s</string>
+    <string name="cd_members">Gang members: %1$s</string>
+    <string name="cd_cash">Cash: %1$s</string>
+    <string name="cd_reputation">Reputation: %1$s</string>
+    <string name="btn_menu">Menu</string>
+    <string name="btn_resume">Resume</string>
 </resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: lo splash di sistema mostra l'icona su viola, poi parte quello del gioco. -->
+    <style name="Theme.TurfControl" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/brand_purple</item>
+        <item name="android:windowSplashScreenBackground">@color/brand_purple</item>
+    </style>
+</resources>

@@ -19,25 +19,25 @@ internal object Palette {
     const val LAMP_RED = 0xFF2D2D
     const val LAMP_BLUE = 0x2D6BFF
 
-    /** Facciate Art Déco pastello. */
-    val buildings = intArrayOf(0xF7C6D9, 0xBDEBE3, 0xFFE3B3, 0xD9C8F5, 0xC8E6F7, 0xFAF3DD)
+    /** Facciate Art Déco nella luce del tramonto, come nelle illustrazioni. */
+    val buildings = intArrayOf(0xF0A0C4, 0x86CFC6, 0xF9BE80, 0xB99BE8, 0x93B8EC, 0xF6DDA8)
 
-    const val ASPHALT = 0x5A5566
-    const val SIDEWALK = 0xD8D2CC
+    const val ASPHALT = 0x544A66
+    const val SIDEWALK = 0xCDBBCB
     const val SAND = 0xF1DDB0
     const val OCEAN = 0x2BB5C9
-    const val SKY = 0xFFC9B0
-    const val SUN = 0xFFE9D6
+    const val SKY = 0xFF9A7A
+    const val SUN = 0xFFDDBB
 
     // Oggetti di scena: tinte pastello smorzate, in armonia con gli edifici.
-    val carPaints = intArrayOf(0xE9C6C6, 0xBFDCD4, 0xF2E3C2, 0xB9CBE4, 0xF4F1EC, 0xE7B49A)
+    val carPaints = intArrayOf(0xE58AB8, 0x8FD0C8, 0xF4C95F, 0x8FB0E8, 0xF4F1EC, 0xEE9468)
     const val GLASS = 0x3A4A5C
     const val TIRE = 0x2B2B2E
     const val HEADLIGHT = 0xFFF4D6
     const val TAILLIGHT = 0xC4545A
     const val PALM_TRUNK = 0x9C7B5B
-    const val PALM_LEAF = 0x5E9C5A
-    const val PALM_LEAF_LIGHT = 0x76B06A
+    const val PALM_LEAF = 0x4C9A48
+    const val PALM_LEAF_LIGHT = 0x6DB552
     const val COCONUT = 0x6B4A2E
     const val LOUNGER_FRAME = 0xF4F1EC
     val loungerCushions = intArrayOf(0x8FC1D4, 0xE9B7C4, 0xF2D7A0)

@@ -29,6 +29,12 @@ adb install -r dist/TurfControl-test-v0.2.0.apk
 Per rigenerarlo: `./gradlew :app:assembleBenchmark` e copiare
 `app/build/outputs/apk/benchmark/app-benchmark.apk` in `dist/`.
 
+## Immagini
+
+Gli originali sono in `store/originals`. `python3 scripts/prepare-art.py` genera da questi icona del
+telefono, splash, banner del menu, schede della guida e immagini per Google Play (`store/icon-512.png`,
+`store/feature-graphic-1024x500.png`).
+
 ## Moduli
 
 | Modulo   | Contenuto |

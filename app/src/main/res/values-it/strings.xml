@@ -83,7 +83,7 @@
     <string name="onb_special_title">Il corpo speciale</string>
     <string name="onb_special_text">Se una gang diventa più numerosa di tutte le altre insieme, un corpo speciale blu scuro viene mandato contro di lei, e solo contro di lei, per riequilibrare la partita. Se ne va quando quella gang torna a ridursi.</string>
     <string name="onb_controls_title">Comandi</string>
-    <string name="onb_controls_text">Trascina il dito in qualsiasi punto dello schermo per muovere il tuo capo: la folla lo segue. Usa Reset per ricominciare, Opzioni per le impostazioni della partita e Record per i tuoi migliori punteggi.</string>
+    <string name="onb_controls_text">Trascina il dito in qualsiasi punto dello schermo per muovere il tuo capo: la folla lo segue. Tocca Menu per mettere in pausa: da lì puoi ricominciare, cambiare opzioni o gang e vedere i tuoi migliori punteggi.</string>
     <string name="toggle_on">Sì</string>
     <string name="toggle_off">No</string>
     <string name="label_ranking">Classifica</string>
@@ -95,4 +95,10 @@
     <string name="adapt_note">Dopo 3 vittorie o 3 sconfitte su 4 a un livello, i bot diventano più veloci e più bravi ad assorbire membri del 5%, oppure più deboli (fino a ±15%). Vale dalla prossima partita.</string>
     <string name="adapt_up">%1$s: ora i bot sono più forti (%2$s)</string>
     <string name="adapt_down">%1$s: ora i bot sono più deboli (%2$s)</string>
+    <string name="cd_time">Tempo rimasto %1$s, %2$s</string>
+    <string name="cd_members">Membri della gang: %1$s</string>
+    <string name="cd_cash">Denaro: %1$s</string>
+    <string name="cd_reputation">Reputazione: %1$s</string>
+    <string name="btn_menu">Menu</string>
+    <string name="btn_resume">Riprendi</string>
 </resources>

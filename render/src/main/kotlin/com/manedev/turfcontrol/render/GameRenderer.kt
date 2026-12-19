@@ -28,6 +28,7 @@ import com.manedev.turfcontrol.core.CityLayout
 import com.manedev.turfcontrol.core.CrowdWorld
 import com.manedev.turfcontrol.core.Difficulty
 import com.manedev.turfcontrol.core.FixedStepper
+import com.manedev.turfcontrol.core.FollowCamera
 import com.manedev.turfcontrol.core.Logger
 import com.manedev.turfcontrol.core.LootSource
 import com.manedev.turfcontrol.core.MatchResult
@@ -77,6 +78,17 @@ data class FrameStats(
     val specialTarget: Int = -1,
 )
 
+/** Dati dei badge sopra i capi gang: posizione normalizzata (0..1) sullo schermo e membri della folla. */
+class LeaderBadgeData(players: Int) {
+    val visible = BooleanArray(players)
+    val screen = FloatArray(players * 2)
+    val size = IntArray(players)
+
+    /** Gang in gioco più numerosa, -1 se nessuna. */
+    var largest = -1
+        internal set
+}
+
 /** Colore sRGB (0xRRGGBB) della polizia. */
 fun policeColorRgb(): Int = Palette.POLICE_BODY
 
@@ -99,6 +111,8 @@ class GameRenderer(
         private const val LEADER_FLAG = 100f
         /** Deve coincidere con la scala dei capi nello shader character.mat. */
         private const val LEADER_SCALE = 1.6f
+        /** Altezza da terra della punta dei badge, appena sopra la testa dei capi. */
+        private const val BADGE_HEIGHT = 2.3f
         private const val SIREN_LIGHT_INTENSITY = 250_000f
         private const val SIREN_LIGHT_FALLOFF = 10f
         private val HIDDEN = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, -100f, 0f, 1f)
@@ -110,6 +124,11 @@ class GameRenderer(
             Filament.init()
         }
     }
+
+    /** Aggiornato a ogni fotogramma sul thread principale. */
+    val leaderBadges = LeaderBadgeData(WorldConfig.MAX_PLAYERS)
+    private val followCamera = FollowCamera()
+    private var viewAspect = 0.5f
 
     private val choreographer = Choreographer.getInstance()
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
@@ -169,8 +188,6 @@ class GameRenderer(
     @Volatile
     var simulationPaused: Boolean = false
     private var timeSeconds = 0f
-    private var camX = 0f
-    private var camZ = 0f
     private var aspect = 1.0
 
     // Statistiche
@@ -416,16 +433,29 @@ class GameRenderer(
 
     private fun updateCamera(dt: Float) {
         val w = world
-        val follow = min(1f, dt * 5f)
-        camX += (w.posX[0] - camX) * follow
-        camZ += (w.posZ[0] - camZ) * follow
-        // Più la folla cresce, più la camera si allontana.
-        val zoom = 1f + sqrt(w.crowdSize[0].toFloat()) * 0.04f
-        val height = 22.0 * zoom
-        val back = 17.0 * zoom
-        // Il punto di mira è un po' davanti al giocatore: la folla appare più in basso sullo
-        // schermo, lontana dall'HUD in alto.
-        camera.lookAt(camX.toDouble(), height, camZ + back, camX.toDouble(), 0.0, camZ - 4.0 * zoom)
+        val c = followCamera
+        c.follow(w.posX[0], w.posZ[0], w.crowdSize[0], dt)
+        camera.lookAt(
+            c.x.toDouble(), c.eyeY.toDouble(), c.eyeZ.toDouble(),
+            c.x.toDouble(), 0.0, c.targetZ.toDouble(),
+        )
+        updateLeaderBadges()
+    }
+
+    /** Posizione sullo schermo e dimensione della folla dei capi inquadrati, per i badge dell'HUD. */
+    private fun updateLeaderBadges() {
+        val w = world
+        val b = leaderBadges
+        b.largest = -1
+        for (p in b.visible.indices) {
+            val inGame = p < w.config.playerCount && w.alive[p]
+            b.visible[p] = inGame &&
+                followCamera.project(w.posX[p], BADGE_HEIGHT, w.posZ[p], viewAspect, b.screen, p * 2) &&
+                b.screen[p * 2] in -0.1f..1.1f && b.screen[p * 2 + 1] in 0f..1.1f
+            if (!inGame) continue
+            b.size[p] = w.crowdSize[p]
+            if (b.largest < 0 || b.size[p] > b.size[b.largest]) b.largest = p
+        }
     }
 
     private fun accumulateStats(frameTimeNanos: Long, simNanos: Long, cpuNanos: Long) {
@@ -762,7 +792,8 @@ class GameRenderer(
         override fun onResized(width: Int, height: Int) {
             view.viewport = Viewport(0, 0, width, height)
             aspect = width.toDouble() / height.toDouble()
-            camera.setProjection(45.0, aspect, 1.0, 400.0, Camera.Fov.VERTICAL)
+            camera.setProjection(FollowCamera.FOV_DEGREES, aspect, FollowCamera.NEAR.toDouble(), 400.0, Camera.Fov.VERTICAL)
+            viewAspect = aspect.toFloat()
             Logger.i(TAG, "Viewport ${width}x$height")
         }
     }

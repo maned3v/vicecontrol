@@ -41,6 +41,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -120,48 +122,50 @@ class MainActivity : ComponentActivity() {
 private val ENTITY_OPTIONS = intArrayOf(300, 500, 1000, 2000, 4000)
 private val DURATION_OPTIONS = intArrayOf(60, 180, 300, 600)
 private const val PREFS = "turfcontrol"
+private const val SPLASH_MILLIS = 2200L
 private const val PREF_GANG = "gang"
 private const val PREF_ONBOARDING = "onboarding_seen"
 private fun prefAdapt(d: Difficulty) = "adapt_${d.name}"
 
 // --- Stile dell'interfaccia: superfici scure e sobrie, un solo accento tenue, niente gradienti.
-private object Ui {
-    // Stile "casual game": blu saturi, bordi blu notte spessi, giallo e verde per le azioni.
-    val Surface = Color(0xFF2D6FE3)       // pannelli dei menu (blu saturo)
-    val SurfaceRaised = Color(0xFF3C82F0) // bottoni secondari (blu)
-    val HudSurface = Color(0x8C121B38)    // HUD in gioco: blu notte molto trasparente
+internal object Ui {
+    // Colori presi dalle illustrazioni del gioco: viola e magenta del tramonto, oro, azzurro della bandiera.
+    val Surface = Color(0xFF6B35C9)       // pannelli dei menu (viola)
+    val SurfaceRaised = Color(0xFF1E9BEB) // bottoni secondari (azzurro bandiera)
+    val HudSurface = Color(0x4D1E1442)    // HUD in gioco: viola notte molto trasparente
     val HudBorder = Color(0x38FFFFFF)     // bordi leggeri dell'HUD
-    val Backdrop = Color(0xFF223160)      // sfondo blu delle schermate (con scacchi)
-    val PanelBody = Color(0xEB131C3A)     // corpo dei pannelli: blu notte, come l'HUD
-    val Card = Color(0xFF2F7DE8)          // schede blu acceso
-    val CardBorder = Color(0xFF7DBDFF)    // bordo chiaro delle schede
-    val HudRaised = Color(0xF03C82F0)
-    val Ink = Color(0xFF0E1838)           // contorni e bordi spessi
-    val PanelDeep = Color(0xFF34497C)     // riquadri neutri (posizioni oltre il podio)
-    val Header = Color(0xFF0C0C12)        // testate dei pannelli: nere
-    val Coral = Color(0xFFFFC928)         // titoli in evidenza (giallo)
+    val Backdrop = Color(0xFF4B2A8C)      // sfondo viola delle schermate
+    val PanelBody = Color(0xEB22174F)     // corpo dei pannelli: viola notte, come l'HUD
+    val Card = Color(0xFF3C2A86)          // schede viola scuro: i colori di tutte le gang restano leggibili
+    val CardBorder = Color(0xFF8E6BE0)    // bordo chiaro delle schede
+    val HudRaised = Color(0xF01E9BEB)
+    val Ink = Color(0xFF1B1038)           // contorni e bordi spessi
+    val PanelDeep = Color(0xFF4F3A8F)     // riquadri neutri (posizioni oltre il podio)
+    val Header = Color(0xFF140B2B)        // testate dei pannelli: viola quasi nero
+    val Coral = Color(0xFFFFC21F)         // titoli in evidenza (giallo)
     val Peach = Color(0xFFFFE27A)         // etichette di sezione (giallo chiaro)
-    val Outline = Color(0xFF0E1838)
+    val Outline = Color(0xFF1B1038)
     val Text = Color(0xFFFFFFFF)
     val TextMuted = Color(0xE6FFFFFF)
     val TextFaint = Color(0x99FFFFFF)
-    val Accent = Color(0xFFFFC928)        // giallo: azione principale, stato attivo
+    val Accent = Color(0xFFFFC21F)        // giallo: azione principale, stato attivo
     val OnAccent = Color(0xFFFFFFFF)
-    val AccentSoft = Color(0x55FFC928)    // evidenziazioni
+    val AccentSoft = Color(0x55FFC21F)    // evidenziazioni
+    val Pink = Color(0xFFFF4FA8)          // magenta del logo
     val Green = Color(0xFF6CCB2F)
     val Red = Color(0xFFE63B3B)
-    val Scrim = Color(0xF5223160)
+    val Scrim = Color(0xF54B2A8C)
     val Shape = RoundedCornerShape(14.dp)
     val ButtonShape = RoundedCornerShape(12.dp)
 
     val Good = Color(0xFF8BE04E)   // reputazione positiva
     val Bad = Color(0xFFFF6B6B)    // reputazione negativa
     val Easy = Color(0xFF8BE04E)
-    val Normal = Color(0xFF5FD0FF)
-    val Hard = Color(0xFFFF6B9A)
+    val Normal = Color(0xFF3FD2FF)
+    val Hard = Color(0xFFFF5FAE)
 
     // medaglie dei primi tre posti
-    val Gold = Color(0xFFFFC928)
+    val Gold = Color(0xFFFFC21F)
     val Silver = Color(0xFFCFD8E3)
     val Bronze = Color(0xFFE08A3C)
 }
@@ -174,7 +178,7 @@ private val HudShadow = Shadow(Color(0x99000000), Offset(0f, 2.5f), 1.5f)
 private val HudText = TextStyle(fontFamily = GameFont, shadow = HudShadow)
 
 /** Cifre a larghezza fissa con lo stesso stile di base. */
-private val TabularNumbers = HudText.copy(fontFeatureSettings = "tnum")
+internal val TabularNumbers = HudText.copy(fontFeatureSettings = "tnum")
 
 /** Testi lunghi (descrizioni, paragrafi): grassetto normale, più leggibile del carattere Black. */
 private val BodyText = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold, shadow = HudShadow)
@@ -194,8 +198,12 @@ private fun Modifier.topHighlight(color: Color): Modifier = drawBehind {
 private fun Modifier.panel(): Modifier =
     this.clip(Ui.Shape).background(Ui.PanelBody)
 
-/** Sfondo delle schermate a tutto schermo: indaco con scacchi appena accennati. */
-private fun Modifier.menuBackdrop(color: Color = Ui.Backdrop): Modifier = this.background(color).drawBehind {
+/** Sfondo delle schermate a tutto schermo: il cielo al tramonto delle illustrazioni, con scacchi appena accennati. */
+private fun Modifier.menuBackdrop(color: Color = Ui.Backdrop): Modifier = this.background(
+    androidx.compose.ui.graphics.Brush.verticalGradient(
+        listOf(color, Color(0xFF8A2F86).copy(alpha = color.alpha), Color(0xFF2A1B5C).copy(alpha = color.alpha)),
+    ),
+).drawBehind {
     val cell = 44.dp.toPx()
     val cols = (size.width / cell).toInt() + 1
     val rows = (size.height / cell).toInt() + 1
@@ -246,13 +254,13 @@ private fun GamePanel(
 
 /** Variante semitrasparente per l'HUD sopra la scena di gioco. */
 private fun Modifier.hudPanel(): Modifier =
-    this.clip(Ui.Shape).background(Ui.HudSurface).border(1.dp, Ui.HudBorder, Ui.Shape)
+    this.clip(Ui.Shape).background(Ui.HudSurface)
 
 /**
  * Testo da gioco: riempimento con un contorno scuro spesso (disegnato sotto) e ombra.
  */
 @Composable
-private fun OutlinedText(
+internal fun OutlinedText(
     text: String,
     modifier: Modifier = Modifier,
     color: Color = Ui.Text,
@@ -271,7 +279,12 @@ private fun OutlinedText(
         letterSpacing = 0.5.sp,
         textAlign = textAlign ?: TextAlign.Unspecified,
     )
-    Box(modifier) {
+    val inBox = when (textAlign) {
+        TextAlign.End -> Alignment.TopEnd
+        TextAlign.Center -> Alignment.TopCenter
+        else -> Alignment.TopStart
+    }
+    Box(modifier, contentAlignment = inBox) {
         Text(
             text,
             style = base.copy(
@@ -312,12 +325,12 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 /** Gang della partita corrente: indice = giocatore (0 = giocatore umano). */
-private val LocalGangs = staticCompositionLocalOf { Gangs.forMatch(0, WorldConfig.MAX_PLAYERS) }
+internal val LocalGangs = staticCompositionLocalOf { Gangs.forMatch(0, WorldConfig.MAX_PLAYERS) }
 
 @Composable
 private fun playerName(p: Int): String = LocalGangs.current.getOrNull(p)?.name ?: "#$p"
 
-private fun rgb(c: Int) = Color(0xFF000000.toInt() or c)
+internal fun rgb(c: Int) = Color(0xFF000000.toInt() or c)
 
 /** Pallino a due colori: corpo pieno, bordo del colore della testa. */
 @Composable
@@ -363,7 +376,7 @@ private fun difficultyLabel(d: Difficulty): String = stringResource(
  * Primario: pieno nel colore d'accento. Attivo (pannello aperto): bordo e testo d'accento.
  */
 /** Icone dei bottini dell'HUD, disegnate a mano (nessuna libreria di icone). */
-private enum class HudIcon { RESET, OPTIONS, TROPHY, CLOSE }
+private enum class HudIcon { MENU, RESET, OPTIONS, TROPHY, CLOSE }
 
 @Composable
 private fun HudIconView(icon: HudIcon, color: Color, size: androidx.compose.ui.unit.Dp) {
@@ -371,6 +384,9 @@ private fun HudIconView(icon: HudIcon, color: Color, size: androidx.compose.ui.u
         val w = this.size.width
         val stroke = Stroke(width = w * 0.14f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         when (icon) {
+            HudIcon.MENU -> for (y in listOf(0.2f, 0.5f, 0.8f)) {
+                drawLine(color, Offset(w * 0.1f, w * y), Offset(w * 0.9f, w * y), strokeWidth = w * 0.15f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
             HudIcon.RESET -> {
                 // freccia circolare
                 drawArc(color, startAngle = -60f, sweepAngle = 290f, useCenter = false,
@@ -415,13 +431,13 @@ private fun HudIconView(icon: HudIcon, color: Color, size: androidx.compose.ui.u
  */
 /** Colori di un bottone da gioco: faccia, spessore in rilievo e banda di luce. */
 private enum class ButtonTone(val face: Color, val lip: Color, val shine: Color) {
-    YELLOW(Color(0xFFFFC928), Color(0xFFD08B00), Color(0x66FFFFFF)),
+    YELLOW(Color(0xFFFFC21F), Color(0xFFD97A00), Color(0x66FFFFFF)),
     GREEN(Color(0xFF6CCB2F), Color(0xFF3E8E12), Color(0x55FFFFFF)),
-    BLUE(Color(0xFF3C82F0), Color(0xFF2350A8), Color(0x44FFFFFF)),
-    NAVY(Color(0x99213160), Color(0x990E1530), Color(0x1AFFFFFF)),
-    DEEP(Color(0xFF1F2D50), Color(0xFF111A31), Color(0x1AFFFFFF)),
-    // blu spento per i bottoni dentro le opzioni in gioco, in linea con l'HUD
-    MUTED(Color(0xFF2C4675), Color(0xFF172846), Color(0x22FFFFFF)),
+    BLUE(Color(0xFF1E9BEB), Color(0xFF0F5FA6), Color(0x44FFFFFF)),
+    NAVY(Color(0x99352570), Color(0x99160D33), Color(0x1AFFFFFF)),
+    DEEP(Color(0xFF34246B), Color(0xFF1A1038), Color(0x1AFFFFFF)),
+    // viola spento per i bottoni dentro le opzioni in gioco, in linea con l'HUD
+    MUTED(Color(0xFF4F3A9B), Color(0xFF281A58), Color(0x22FFFFFF)),
 }
 
 /**
@@ -519,6 +535,9 @@ private fun GameScreen() {
     // Al primo avvio la guida alle regole compare prima della scelta della gang.
     var showOnboarding by remember { mutableStateOf(!prefs.getBoolean(PREF_ONBOARDING, false)) }
     var shadows by remember { mutableStateOf(true) }
+    // Splash di apertura: solo all'avvio, non quando il sistema ricrea l'attività.
+    var showSplash by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    var showMenu by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showRecords by remember { mutableStateOf(false) }
     var records by remember { mutableStateOf(store.load().entries) }
@@ -541,12 +560,13 @@ private fun GameScreen() {
         adaptChange = null
         renderer.newMatch(entityCount, duration, d, gangs, adapt.factor)
         stats = stats.copy(result = null)
+        showMenu = false
         showSettings = false
         showRecords = false
         if (closePicker) showGangPicker = false
     }
 
-    // Pannello delle opzioni: nell'HUD durante la partita, sopra la schermata finale dopo.
+    // Pannello delle opzioni: dentro il menu durante la partita, sopra la schermata finale dopo.
     @Composable
     fun OptionsPanel() {
         SettingsPanel(
@@ -559,8 +579,6 @@ private fun GameScreen() {
             onDuration = { duration = it },
             onShadows = { shadows = it; renderer.setShadowsEnabled(it) },
             onRestart = ::restart,
-            onChangeGang = { showGangPicker = true; showSettings = false },
-            onHowTo = { showOnboarding = true; showSettings = false },
             adaptations = adaptations,
             onResetAdapt = {
                 adaptations = Difficulty.entries.associateWith { DifficultyAdaptation() }
@@ -571,7 +589,7 @@ private fun GameScreen() {
     }
 
     // Con un menu aperto sopra il gioco la partita è in pausa: nessuno ti cattura mentre cambi le opzioni.
-    val menuOpen = showSettings || showRecords || showOnboarding || showGangPicker
+    val menuOpen = showSplash || showMenu || showSettings || showRecords || showOnboarding || showGangPicker
     LaunchedEffect(menuOpen) {
         renderer.simulationPaused = menuOpen
         Logger.i("Game", if (menuOpen) "Partita in pausa (menu aperto)" else "Partita ripresa")
@@ -586,6 +604,7 @@ private fun GameScreen() {
     LaunchedEffect(result) {
         if (result == null) return@LaunchedEffect
         // La schermata finale sostituisce i pannelli aperti, che altrimenti si vedrebbero sotto.
+        showMenu = false
         showSettings = false
         showRecords = false
         val entry = HighScore(
@@ -634,59 +653,64 @@ private fun GameScreen() {
 
             Joystick(onInput = renderer::setInput)
 
+            // zone occupate dall'HUD, dove i badge dei capi non vanno disegnati
+            val boards = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+            if (result == null) LeaderBadges(renderer, covered = { boards.values })
+
             Column(
                 Modifier.safeDrawingPadding().padding(12.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val me = stats.scores.firstOrNull { it.player == 0 }
+                Box(
+                    Modifier.fillMaxWidth().onGloballyPositioned {
+                        // dalla barra di stato fino ai contatori, per tutta la larghezza
+                        val r = it.boundsInRoot()
+                        boards["top"] = androidx.compose.ui.geometry.Rect(0f, 0f, r.right + r.left, r.bottom)
+                    },
+                ) {
+                    val clock = formatClock(stats.remainingSeconds)
+                    val level = difficultyLabel(difficulty) + adaptSuffix(matchAdapt)
+                    HudCounter(
+                        CounterIcon.CLOCK, clock, stringResource(R.string.cd_time, clock, level),
+                        caption = level.uppercase(currentLocale()), captionColor = difficultyColor(difficulty),
+                    )
+                    val members = "${me?.size ?: 0}"
+                    HudCounter(
+                        CounterIcon.MEMBERS, members, stringResource(R.string.cd_members, members),
+                        Modifier.align(Alignment.Center), tint = LocalGangs.current.firstOrNull()?.let { rgb(it.body) } ?: Ui.Accent,
+                    )
+                    val cash = formatCashShort(me?.cash ?: 0)
+                    HudCounter(CounterIcon.CASH, cash, stringResource(R.string.cd_cash, cash), Modifier.align(Alignment.CenterEnd))
+                }
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Leaderboard(stats.scores, stats.policeAgents, stats.policeRetreating, stats.specialAgents)
+                    Box(Modifier.onGloballyPositioned { boards["gang"] = it.boundsInRoot() }) {
+                        Leaderboard(stats.scores, stats.policeAgents, stats.policeRetreating, stats.specialAgents)
+                    }
                     Spacer(Modifier.weight(1f))
                     Column(
+                        Modifier.onGloballyPositioned { boards["right"] = it.boundsInRoot().inflate(24f) },
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(
-                            Modifier.width(124.dp).hudPanel().padding(vertical = 2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            OutlinedText(
-                                formatClock(stats.remainingSeconds),
-                                fontSize = 26.sp,
-                                outlineWidth = 3.5.dp,
-                                tabular = true,
-                            )
-                            OutlinedText(
-                                (difficultyLabel(difficulty) + adaptSuffix(matchAdapt)).uppercase(currentLocale()),
-                                color = difficultyColor(difficulty),
-                                fontSize = 11.sp,
-                                outlineWidth = 2.dp,
-                            )
-                        }
+                        HudMenuButton(stringResource(R.string.btn_menu), onClick = { showMenu = true })
                         if (stats.graceRemaining > 0f && result == null) {
-                            Text(
+                            OutlinedText(
                                 stringResource(R.string.hud_police_in, formatClock(stats.graceRemaining)),
+                                Modifier.padding(end = 3.dp),
                                 color = Ui.Peach,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.2.sp,
-                                style = TabularNumbers,
-                                modifier = Modifier.hudPanel().padding(horizontal = 10.dp, vertical = 4.dp),
+                                outlineWidth = 2.dp,
+                                tabular = true,
                             )
                         }
-                        val hudButton = Modifier.width(124.dp)
-                        UiButton(stringResource(R.string.btn_reset), onClick = { restart(difficulty) }, modifier = hudButton, translucent = true, small = true, icon = HudIcon.RESET)
-                        UiButton(
-                            if (showSettings) stringResource(R.string.btn_close) else stringResource(R.string.btn_options),
-                            onClick = { showSettings = !showSettings; showRecords = false },
-                            modifier = hudButton, active = showSettings, translucent = true, small = true,
-                            icon = if (showSettings) HudIcon.CLOSE else HudIcon.OPTIONS,
-                        )
-                        UiButton(
-                            if (showRecords) stringResource(R.string.btn_close) else stringResource(R.string.btn_records),
-                            onClick = { showRecords = !showRecords; showSettings = false },
-                            modifier = hudButton, active = showRecords, translucent = true, small = true,
-                            icon = if (showRecords) HudIcon.CLOSE else HudIcon.TROPHY,
-                        )
+                        if (result == null) {
+                            val reputation = me?.reputation ?: 0f
+                            ReputationBar(
+                                reputation, stringResource(R.string.cd_reputation, formatReputation(reputation)),
+                                Modifier.padding(end = 3.dp),
+                            )
+                        }
                         if (result == null && stats.specialTarget == 0) {
                             PoliceWarning(stringResource(R.string.warn_special), SpecialColor)
                         } else if (result == null && stats.policeTarget == 0) {
@@ -694,19 +718,39 @@ private fun GameScreen() {
                         }
                     }
                 }
-
-                if (showSettings && result == null) {
-                    OptionsPanel()
-                }
-                if (showRecords) {
-                    RecordsPanel(records, highlight = null)
-                }
             }
 
             // Classifica del denaro in basso a sinistra: lontana dalla folla inquadrata al centro.
-            if (result == null && !showSettings && !showRecords) {
+            if (result == null) {
                 Box(Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(start = 12.dp, bottom = 16.dp)) {
-                    MoneyBoard(stats.scores, stats.lootRemaining)
+                    Box(Modifier.onGloballyPositioned { boards["cash"] = it.boundsInRoot() }) {
+                        MoneyBoard(stats.scores, stats.lootRemaining)
+                    }
+                }
+            }
+
+            // In partita il tasto indietro apre il menu: prima chiudeva il gioco e si perdeva la partita.
+            androidx.activity.compose.BackHandler(enabled = result == null && !menuOpen) { showMenu = true }
+
+            if (result == null && showMenu) {
+                // Menu della partita in pausa; Opzioni e Record si aprono al suo posto e poi ci tornano.
+                val inside = showSettings || showRecords
+                val back = { if (inside) { showSettings = false; showRecords = false } else showMenu = false }
+                androidx.activity.compose.BackHandler(onBack = back)
+                MenuOverlay {
+                    when {
+                        showSettings -> OptionsPanel()
+                        showRecords -> RecordsPanel(records, highlight = null)
+                        else -> GameMenu(
+                            onResume = { showMenu = false },
+                            onReset = { restart(difficulty) },
+                            onOptions = { showSettings = true },
+                            onRecords = { showRecords = true },
+                            onChangeGang = { showGangPicker = true },
+                            onHowTo = { showOnboarding = true },
+                        )
+                    }
+                    if (inside) UiButton(stringResource(R.string.onb_back), onClick = back)
                 }
             }
 
@@ -741,10 +785,19 @@ private fun GameScreen() {
             }
 
             if (showGangPicker) {
+                // al primo avvio la gang va scelta; poi si può tornare indietro senza cambiare partita
+                val back = {
+                    // senza una nuova partita resta la gang di prima
+                    playerGang = prefs.getInt(PREF_GANG, 0)
+                    showGangPicker = false
+                }
+                val canGoBack = prefs.contains(PREF_GANG)
+                androidx.activity.compose.BackHandler(enabled = canGoBack, onBack = back)
                 GangPicker(
                     selected = playerGang,
                     current = difficulty,
                     onSelect = { playerGang = it },
+                    onBack = if (canGoBack) back else null,
                     onHowTo = { showOnboarding = true },
                     onStart = { d ->
                         prefs.edit { putInt(PREF_GANG, playerGang) }
@@ -753,13 +806,72 @@ private fun GameScreen() {
                 )
             }
             if (showOnboarding) {
+                androidx.activity.compose.BackHandler(enabled = prefs.getBoolean(PREF_ONBOARDING, false)) { showOnboarding = false }
                 OnboardingGuide(onDone = {
                     prefs.edit { putBoolean(PREF_ONBOARDING, true) }
                     showOnboarding = false
                 })
             }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showSplash,
+                enter = androidx.compose.animation.EnterTransition.None,
+                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(400)),
+            ) {
+                SplashScreen(onDone = { showSplash = false })
+            }
         }
     }
+}
+
+/** Velo sopra la partita in pausa, con i pannelli al centro. */
+@Composable
+private fun MenuOverlay(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Ui.Ink.copy(alpha = 0.72f)).pointerInput(Unit) { detectTapGestures { } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
+/** Menu della partita: è l'unico bottone dell'HUD. */
+@Composable
+private fun GameMenu(
+    onResume: () -> Unit,
+    onReset: () -> Unit,
+    onOptions: () -> Unit,
+    onRecords: () -> Unit,
+    onChangeGang: () -> Unit,
+    onHowTo: () -> Unit,
+) {
+    GamePanel(stringResource(R.string.btn_menu).uppercase(currentLocale()), Modifier.width(260.dp)) {
+        UiButton(stringResource(R.string.btn_resume), onClick = onResume, fill = true, primary = true)
+        UiButton(stringResource(R.string.btn_reset), onClick = onReset, fill = true, icon = HudIcon.RESET)
+        UiButton(stringResource(R.string.btn_options), onClick = onOptions, fill = true, icon = HudIcon.OPTIONS)
+        UiButton(stringResource(R.string.btn_records), onClick = onRecords, fill = true, icon = HudIcon.TROPHY)
+        UiButton(stringResource(R.string.change_gang), onClick = onChangeGang, fill = true)
+        UiButton(stringResource(R.string.howto_button), onClick = onHowTo, fill = true)
+    }
+}
+
+/** Illustrazione di apertura: resta [SPLASH_MILLIS], oppure si salta con un tocco. */
+@Composable
+private fun SplashScreen(onDone: () -> Unit) {
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(SPLASH_MILLIS)
+        onDone()
+    }
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(R.drawable.splash_art),
+        contentDescription = stringResource(R.string.app_name),
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDone() } },
+    )
 }
 
 /** Selettore della gang del giocatore, con avvio della partita al livello scelto. */
@@ -768,6 +880,8 @@ private fun GangPicker(
     selected: Int,
     current: Difficulty,
     onSelect: (Int) -> Unit,
+    /** null al primo avvio: la gang va scelta. */
+    onBack: (() -> Unit)?,
     onHowTo: () -> Unit,
     onStart: (Difficulty) -> Unit,
 ) {
@@ -776,40 +890,48 @@ private fun GangPicker(
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.safeDrawingPadding().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Titolo in due toni piatti (niente gradiente): "TURF" corallo, "CONTROL" pesca.
-            val words = stringResource(R.string.app_name).uppercase(currentLocale()).split(' ', limit = 2)
-            Row {
-                OutlinedText(words[0], color = Ui.Coral, fontSize = 38.sp, outlineWidth = 5.dp)
-                if (words.size > 1) OutlinedText(" " + words[1], fontSize = 38.sp, outlineWidth = 5.dp)
-            }
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.menu_banner),
+                contentDescription = stringResource(R.string.app_name),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                modifier = Modifier.fillMaxWidth().clip(Ui.Shape),
+            )
 
             val descriptions = stringArrayResource(R.array.gang_descriptions)
-            GamePanel(stringResource(R.string.pick_gang).uppercase(currentLocale()), Modifier.fillMaxWidth()) {
-                for (g in Gangs.all) {
-                    val isSelected = g.id == selected
-                    val card = RoundedCornerShape(12.dp)
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .card(isSelected)
-                            .pointerInput(g.id) { detectTapGestures { onSelect(g.id) } }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        GangDot(g, size = 22.dp)
-                        Column(Modifier.padding(start = 12.dp)) {
-                            OutlinedText(g.name, color = if (isSelected) Ui.Accent else Ui.Text, fontSize = 16.sp, outlineWidth = 2.dp, maxLines = 1)
-                            Text(descriptions.getOrElse(g.id) { "" }, color = Ui.TextMuted, fontSize = 12.sp, style = BodyText.copy(shadow = null))
+            GamePanel(stringResource(R.string.pick_gang).uppercase(currentLocale()), Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                // scorre solo l'elenco: i bottoni per iniziare restano sempre visibili
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (g in Gangs.all) {
+                        val isSelected = g.id == selected
+                        val card = RoundedCornerShape(12.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .card(isSelected)
+                                .pointerInput(g.id) { detectTapGestures { onSelect(g.id) } }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            GangDot(g, size = 22.dp)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                OutlinedText(g.name, color = if (isSelected) Ui.Accent else Ui.Text, fontSize = 16.sp, outlineWidth = 2.dp, maxLines = 1)
+                                Text(descriptions.getOrElse(g.id) { "" }, color = Ui.TextMuted, fontSize = 12.sp, style = BodyText.copy(shadow = null))
+                            }
                         }
                     }
                 }
             }
             NewMatchButtons(current, onStart)
-            UiButton(stringResource(R.string.howto_button), onClick = onHowTo)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onBack != null) {
+                    UiButton(stringResource(R.string.onb_back), onClick = onBack, modifier = Modifier.weight(1f), fill = true)
+                }
+                UiButton(stringResource(R.string.howto_button), onClick = onHowTo, modifier = Modifier.weight(1f), fill = true)
+            }
         }
     }
 }
@@ -821,37 +943,39 @@ private fun Leaderboard(scores: List<PlayerScore>, policeAgents: Int, policeRetr
     val meIndex = scores.indexOfFirst { it.player == 0 }
     if (meIndex >= 5) shown += scores[meIndex]
     Column(
-        Modifier.hudPanel().padding(horizontal = 8.dp, vertical = 5.dp),
+        Modifier.hudPanel().padding(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         ScoreLegend(compact = true)
         shown.forEach { s -> ScoreRow(scores.indexOf(s) + 1, s, compact = true) }
         if (policeAgents > 0) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(17.dp))
                 Box(Modifier.size(7.dp).background(PoliceColor, CircleShape))
                 Text(
                     if (policeRetreating) stringResource(R.string.row_police_retreat) else stringResource(R.string.row_police),
                     color = Ui.TextFaint,
-                    fontSize = 11.sp,
+                    fontSize = 9.5.sp,
+                    lineHeight = COMPACT_LINE,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 6.dp).width(84.dp),
+                    modifier = Modifier.padding(start = 4.dp).width(88.dp),
                 )
-                Text("$policeAgents", color = Ui.TextFaint, fontSize = 11.sp, style = TabularNumbers)
+                Text("$policeAgents", color = Ui.TextFaint, fontSize = 9.5.sp, lineHeight = COMPACT_LINE, style = TabularNumbers, textAlign = TextAlign.End, modifier = Modifier.width(26.dp))
             }
         }
         if (specialAgents > 0) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(17.dp))
                 Box(Modifier.size(7.dp).background(SpecialColor, CircleShape).border(1.dp, Ui.TextFaint, CircleShape))
                 Text(
                     stringResource(R.string.row_special),
                     color = Ui.TextMuted,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(start = 6.dp).width(84.dp),
+                    fontSize = 9.5.sp,
+                    lineHeight = COMPACT_LINE,
+                    modifier = Modifier.padding(start = 4.dp).width(88.dp),
                 )
-                Text("$specialAgents", color = Ui.TextMuted, fontSize = 11.sp, style = TabularNumbers)
+                Text("$specialAgents", color = Ui.TextMuted, fontSize = 9.5.sp, lineHeight = COMPACT_LINE, style = TabularNumbers, textAlign = TextAlign.End, modifier = Modifier.width(26.dp))
             }
         }
     }
@@ -888,40 +1012,43 @@ private fun MoneyBoard(scores: List<PlayerScore>, lootRemaining: Int) {
     val me = byCash.firstOrNull { it.player == 0 }
     if (me != null && me !in shown) shown += me
     Column(
-        Modifier.hudPanel().padding(horizontal = 8.dp, vertical = 5.dp),
+        Modifier.hudPanel().padding(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         shown.forEach { s ->
             val rank = byCash.indexOf(s) + 1
             val isMe = s.player == 0
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RankBadge(rank, 16.dp)
+                RankBadge(rank, 13.dp)
                 Spacer(Modifier.width(4.dp))
-                GangDot(LocalGangs.current.getOrNull(s.player), alpha = if (s.alive) 1f else 0.35f, size = 8.dp)
+                GangDot(LocalGangs.current.getOrNull(s.player), alpha = if (s.alive) 1f else 0.35f, size = 7.dp)
                 Text(
                     playerName(s.player),
                     color = if (isMe) Ui.Accent else Ui.TextMuted,
-                    fontSize = 11.sp,
+                    fontSize = 9.5.sp,
+                    lineHeight = COMPACT_LINE,
                     fontWeight = if (isMe) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 6.dp).width(84.dp),
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp).width(88.dp),
                 )
                 OutlinedText(
                     formatCashShort(s.cash),
                     color = MoneyGreen,
-                    fontSize = 13.sp,
-                    outlineWidth = 2.dp,
+                    fontSize = 10.5.sp,
+                    lineHeight = COMPACT_LINE,
+                    outlineWidth = 1.5.dp,
                     textAlign = TextAlign.End,
                     tabular = true,
-                    modifier = Modifier.width(54.dp),
+                    modifier = Modifier.width(46.dp),
                 )
             }
         }
         Text(
             stringResource(R.string.money_footer, formatCashShort(lootRemaining), formatCashShort(Loot.WIN_AMOUNT)),
             color = Ui.TextFaint,
-            fontSize = 10.sp,
+            fontSize = 8.5.sp,
+            lineHeight = COMPACT_LINE,
         )
     }
 }
@@ -931,7 +1058,7 @@ private fun MoneyBoard(scores: List<PlayerScore>, lootRemaining: Int) {
 @Composable
 private fun PoliceWarning(text: String, color: Color) {
     Row(
-        Modifier.width(124.dp).hudPanel().border(1.dp, color, Ui.Shape).padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(8.dp).background(color, CircleShape))
@@ -962,15 +1089,19 @@ private fun RankBadge(rank: Int, size: androidx.compose.ui.unit.Dp) {
     }
 }
 
+/** Altezza di riga delle classifiche compatte dell'HUD. */
+private val COMPACT_LINE = 15.sp
+
 /** Intestazione delle colonne di [ScoreRow], allineata alle stesse larghezze. */
 @Composable
 private fun ScoreLegend(compact: Boolean = false) {
-    val font = if (compact) 8.sp else 10.sp
+    val font = if (compact) 7.sp else 10.sp
     @Composable
     fun label(text: String, width: androidx.compose.ui.unit.Dp?, end: Boolean) = Text(
         text.uppercase(currentLocale()),
         color = Ui.Peach,
         fontSize = font,
+        lineHeight = if (compact) COMPACT_LINE else androidx.compose.ui.unit.TextUnit.Unspecified,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,
@@ -978,52 +1109,55 @@ private fun ScoreLegend(compact: Boolean = false) {
         modifier = if (width != null) Modifier.width(width) else Modifier,
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.width(if (compact) 34.dp else 44.dp))
-        label(stringResource(R.string.col_gang), if (compact) 90.dp else 124.dp, end = false)
-        label(stringResource(R.string.col_crowd), if (compact) 34.dp else 46.dp, end = true)
-        label(stringResource(R.string.col_rep), if (compact) 28.dp else 40.dp, end = true)
+        Spacer(Modifier.width(if (compact) 28.dp else 44.dp))
+        label(stringResource(R.string.col_gang), if (compact) 74.dp else 124.dp, end = false)
+        label(stringResource(R.string.col_crowd), if (compact) 40.dp else 46.dp, end = true)
+        label(stringResource(R.string.col_rep), if (compact) 25.dp else 40.dp, end = true)
     }
 }
 
 @Composable
 private fun ScoreRow(rank: Int, s: PlayerScore, compact: Boolean = false) {
     val me = s.player == 0
-    val font = if (compact) 11.sp else 13.sp
+    val font = if (compact) 9.5.sp else 13.sp
     val base = when {
         !s.alive -> Ui.TextFaint
         me -> Ui.Text
         else -> Ui.TextMuted
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        RankBadge(rank, if (compact) 16.dp else 20.dp)
+        RankBadge(rank, if (compact) 13.dp else 20.dp)
         Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
-        GangDot(LocalGangs.current.getOrNull(s.player), alpha = if (s.alive) 1f else 0.35f, size = if (compact) 8.dp else 10.dp)
+        GangDot(LocalGangs.current.getOrNull(s.player), alpha = if (s.alive) 1f else 0.35f, size = if (compact) 7.dp else 10.dp)
         Text(
             playerName(s.player),
             color = if (me && s.alive) Ui.Accent else base,
             fontSize = font,
+            lineHeight = if (compact) COMPACT_LINE else androidx.compose.ui.unit.TextUnit.Unspecified,
             fontWeight = if (me) FontWeight.Bold else FontWeight.Normal,
             textDecoration = if (s.alive) null else TextDecoration.LineThrough,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = if (compact) 6.dp else 8.dp).width(if (compact) 90.dp else 124.dp),
+            modifier = Modifier.padding(start = if (compact) 4.dp else 8.dp).width(if (compact) 88.dp else 124.dp),
         )
         OutlinedText(
             "${s.size}",
             color = if (s.alive) Ui.Text else Ui.TextFaint,
-            fontSize = if (compact) 12.sp else 14.sp,
+            fontSize = if (compact) 10.5.sp else 14.sp,
+            lineHeight = if (compact) COMPACT_LINE else androidx.compose.ui.unit.TextUnit.Unspecified,
             outlineWidth = 2.dp,
             textAlign = TextAlign.End,
             tabular = true,
-            modifier = Modifier.width(if (compact) 34.dp else 46.dp),
+            modifier = Modifier.width(if (compact) 26.dp else 46.dp),
         )
         Text(
             formatReputation(s.reputation),
             color = if (s.alive) reputationColor(s.reputation) else Ui.TextFaint,
-            fontSize = if (compact) 10.sp else 12.sp,
+            fontSize = if (compact) 9.sp else 12.sp,
+            lineHeight = if (compact) COMPACT_LINE else androidx.compose.ui.unit.TextUnit.Unspecified,
             style = TabularNumbers,
             textAlign = TextAlign.End,
-            modifier = Modifier.width(if (compact) 28.dp else 40.dp),
+            modifier = Modifier.width(if (compact) 25.dp else 40.dp),
         )
     }
 }
@@ -1056,7 +1190,7 @@ private fun RecordsPanel(records: List<HighScore>, highlight: HighScore?) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             Spacer(Modifier.width(28.dp))
             SectionLabel(stringResource(R.string.col_points), Modifier.width(60.dp))
-            SectionLabel(stringResource(R.string.col_level), Modifier.width(80.dp))
+            SectionLabel(stringResource(R.string.col_level), Modifier.width(96.dp))
             SectionLabel(stringResource(R.string.col_result), Modifier.width(56.dp))
             SectionLabel(stringResource(R.string.col_date))
         }
@@ -1072,10 +1206,10 @@ private fun RecordsPanel(records: List<HighScore>, highlight: HighScore?) {
                 RankBadge(i + 1, 20.dp)
                 Spacer(Modifier.width(8.dp))
                 OutlinedText("${r.score}", fontSize = 15.sp, outlineWidth = 2.dp, tabular = true, modifier = Modifier.width(60.dp))
-                Column(Modifier.width(80.dp)) {
+                Row(Modifier.width(96.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(difficultyLabel(r.difficulty), color = difficultyColor(r.difficulty), fontSize = 13.sp, maxLines = 1)
                     if (r.adaptPercent != 0) {
-                        Text(DifficultyAdaptation.label(r.adaptPercent), color = Ui.TextMuted, fontSize = 10.sp, maxLines = 1)
+                        Text(DifficultyAdaptation.label(r.adaptPercent), color = Ui.TextMuted, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
                     }
                 }
                 Text(
@@ -1099,8 +1233,6 @@ private fun SettingsPanel(
     onDuration: (Float) -> Unit,
     onShadows: (Boolean) -> Unit,
     onRestart: (Difficulty) -> Unit,
-    onChangeGang: () -> Unit,
-    onHowTo: () -> Unit,
     adaptations: Map<Difficulty, DifficultyAdaptation>,
     onResetAdapt: () -> Unit,
 ) {
@@ -1144,10 +1276,6 @@ private fun SettingsPanel(
         }
         Text(stringResource(R.string.adapt_note), color = Ui.TextMuted, fontSize = 11.sp, style = BodyText.copy(shadow = null))
         NewMatchButtons(current, onRestart, ButtonTone.MUTED)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            UiButton(stringResource(R.string.change_gang), onClick = onChangeGang, modifier = Modifier.weight(1f), fill = true, tone = ButtonTone.MUTED)
-            UiButton(stringResource(R.string.howto_button), onClick = onHowTo, modifier = Modifier.weight(1f), fill = true, tone = ButtonTone.MUTED)
-        }
         Text(
             String.format(
                 Locale.ROOT, "%.1f fps · sim %.2f ms · cpu %.2f ms · %d entità · %d neutrali",
@@ -1317,22 +1445,20 @@ private fun Joystick(onInput: (Float, Float) -> Unit) {
 
 // ------------------------------------------------------------------ guida di onboarding
 
-/** Una scheda della guida: titolo, testo e disegno illustrativo. */
-private data class OnboardingPage(val title: Int, val text: Int, val art: OnboardingArt)
-
-private enum class OnboardingArt { GOAL, FIGHT, LOOT, POLICE, SPECIAL, CONTROLS }
+/** Una scheda della guida: titolo, testo e illustrazione quadrata. */
+private data class OnboardingPage(val title: Int, val text: Int, val art: Int)
 
 private val ONBOARDING_PAGES = listOf(
-    OnboardingPage(R.string.onb_goal_title, R.string.onb_goal_text, OnboardingArt.GOAL),
-    OnboardingPage(R.string.onb_fight_title, R.string.onb_fight_text, OnboardingArt.FIGHT),
-    OnboardingPage(R.string.onb_loot_title, R.string.onb_loot_text, OnboardingArt.LOOT),
-    OnboardingPage(R.string.onb_police_title, R.string.onb_police_text, OnboardingArt.POLICE),
-    OnboardingPage(R.string.onb_special_title, R.string.onb_special_text, OnboardingArt.SPECIAL),
-    OnboardingPage(R.string.onb_controls_title, R.string.onb_controls_text, OnboardingArt.CONTROLS),
+    OnboardingPage(R.string.onb_goal_title, R.string.onb_goal_text, R.drawable.guide_goal),
+    OnboardingPage(R.string.onb_fight_title, R.string.onb_fight_text, R.drawable.guide_fight),
+    OnboardingPage(R.string.onb_loot_title, R.string.onb_loot_text, R.drawable.guide_loot),
+    OnboardingPage(R.string.onb_police_title, R.string.onb_police_text, R.drawable.guide_police),
+    OnboardingPage(R.string.onb_special_title, R.string.onb_special_text, R.drawable.guide_special),
+    OnboardingPage(R.string.onb_controls_title, R.string.onb_controls_text, R.drawable.guide_controls),
 )
 
 /**
- * Guida alle regole: schede da scorrere con un disegno ciascuna. Compare al primo avvio e si
+ * Guida alle regole: schede da scorrere con un'illustrazione ciascuna. Compare al primo avvio e si
  * riapre da "Come si gioca". [onDone] viene chiamato alla fine o con "Salta".
  */
 @Composable
@@ -1357,30 +1483,36 @@ private fun OnboardingGuide(onDone: () -> Unit) {
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) { index ->
                 val page = ONBOARDING_PAGES[index]
-                Column(
-                    Modifier.fillMaxSize().padding(horizontal = 8.dp).verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
-                ) {
-                    Box(Modifier.panel().padding(16.dp)) {
-                        OnboardingArtView(page.art, Modifier.size(width = 240.dp, height = 150.dp))
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // l'illustrazione lascia sempre spazio a titolo e testo, anche sugli schermi corti
+                    val side = minOf(maxWidth - 16.dp, maxHeight * 0.56f)
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = 8.dp).verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(page.art),
+                            contentDescription = null, // il contenuto è spiegato da titolo e testo
+                            modifier = Modifier.size(side).clip(Ui.Shape).border(2.dp, Ui.CardBorder, Ui.Shape),
+                        )
+                        OutlinedText(
+                            stringResource(page.title).uppercase(currentLocale()),
+                            color = Ui.Coral,
+                            fontSize = 30.sp,
+                            lineHeight = 36.sp,
+                            outlineWidth = 4.5.dp,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            stringResource(page.text),
+                            color = Ui.TextMuted,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
+                            textAlign = TextAlign.Center,
+                            style = BodyText,
+                        )
                     }
-                    OutlinedText(
-                        stringResource(page.title).uppercase(currentLocale()),
-                        color = Ui.Coral,
-                        fontSize = 30.sp,
-                        lineHeight = 36.sp,
-                        outlineWidth = 4.5.dp,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        stringResource(page.text),
-                        color = Ui.TextMuted,
-                        fontSize = 16.sp,
-                        lineHeight = 22.sp,
-                        textAlign = TextAlign.Center,
-                        style = BodyText,
-                    )
                 }
             }
             // pallini di avanzamento
@@ -1407,93 +1539,6 @@ private fun OnboardingGuide(onDone: () -> Unit) {
                     modifier = Modifier.width(130.dp),
                     primary = true,
                 )
-            }
-        }
-    }
-}
-
-/** Disegni semplici delle schede, con i colori del gioco. */
-@Composable
-private fun OnboardingArtView(art: OnboardingArt, modifier: Modifier) {
-    val white = Color(0xFFF2F2F2)
-    val gangA = rgb(Gangs.byId(0).body)        // Neon Vipers
-    val gangAHead = rgb(Gangs.byId(0).head)
-    val gangB = rgb(Gangs.byId(4).body)        // Sunset Syndicate
-    val police = PoliceColor
-    val special = SpecialColor
-    val money = MoneyGreen
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        fun person(x: Float, y: Float, body: Color, head: Color = body, scale: Float = 1f) {
-            val r = h * 0.045f * scale
-            drawRoundRect(body, topLeft = Offset(x - r, y - r * 0.4f), size = androidx.compose.ui.geometry.Size(r * 2, r * 2.4f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
-            drawCircle(head, radius = r * 0.85f, center = Offset(x, y - r * 1.2f))
-        }
-        fun crowd(cx: Float, cy: Float, n: Int, body: Color, head: Color, spread: Float) {
-            for (k in 0 until n) {
-                val a = k * 2.4f
-                val d = spread * kotlin.math.sqrt((k + 1f) / n)
-                person(cx + kotlin.math.cos(a) * d, cy + kotlin.math.sin(a) * d * 0.6f, body, head)
-            }
-            person(cx, cy - h * 0.02f, body, head, scale = 1.6f) // capo più grande
-        }
-        fun arrow(from: Offset, to: Offset, color: Color) {
-            drawLine(color, from, to, strokeWidth = h * 0.03f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            val dir = (to - from) / (to - from).getDistance()
-            val n = Offset(-dir.y, dir.x)
-            val head = androidx.compose.ui.graphics.Path().apply {
-                moveTo(to.x + dir.x * h * 0.05f, to.y + dir.y * h * 0.05f)
-                lineTo(to.x - dir.x * h * 0.04f + n.x * h * 0.05f, to.y - dir.y * h * 0.04f + n.y * h * 0.05f)
-                lineTo(to.x - dir.x * h * 0.04f - n.x * h * 0.05f, to.y - dir.y * h * 0.04f - n.y * h * 0.05f)
-                close()
-            }
-            drawPath(head, color)
-        }
-        when (art) {
-            OnboardingArt.GOAL -> {
-                listOf(0.12f to 0.3f, 0.2f to 0.75f, 0.85f to 0.25f, 0.9f to 0.7f, 0.7f to 0.85f, 0.32f to 0.2f)
-                    .forEach { (x, y) -> person(w * x, h * y, white) }
-                crowd(w * 0.5f, h * 0.55f, 9, gangA, gangAHead, h * 0.16f)
-                arrow(Offset(w * 0.32f, h * 0.62f), Offset(w * 0.22f, h * 0.72f), Ui.TextMuted)
-            }
-            OnboardingArt.FIGHT -> {
-                crowd(w * 0.28f, h * 0.55f, 14, gangA, gangAHead, h * 0.22f)
-                crowd(w * 0.8f, h * 0.55f, 4, gangB, gangB, h * 0.1f)
-                arrow(Offset(w * 0.68f, h * 0.55f), Offset(w * 0.5f, h * 0.55f), Ui.TextMuted)
-            }
-            OnboardingArt.LOOT -> {
-                // auto con fascio verde e mazzetta
-                drawRoundRect(Color(0xFFE9C6C6), topLeft = Offset(w * 0.3f, h * 0.55f), size = androidx.compose.ui.geometry.Size(w * 0.4f, h * 0.22f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * 0.04f, h * 0.04f))
-                drawRoundRect(Color(0xFF3A4A5C), topLeft = Offset(w * 0.38f, h * 0.45f), size = androidx.compose.ui.geometry.Size(w * 0.24f, h * 0.12f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * 0.03f, h * 0.03f))
-                drawRect(money.copy(alpha = 0.6f), topLeft = Offset(w * 0.49f, h * 0.02f), size = androidx.compose.ui.geometry.Size(w * 0.02f, h * 0.45f))
-                drawRect(money, topLeft = Offset(w * 0.43f, h * 0.18f), size = androidx.compose.ui.geometry.Size(w * 0.14f, h * 0.1f))
-                person(w * 0.15f, h * 0.8f, gangA, gangAHead, 1.4f)
-                arrow(Offset(w * 0.2f, h * 0.72f), Offset(w * 0.28f, h * 0.66f), Ui.TextMuted)
-            }
-            OnboardingArt.POLICE -> {
-                crowd(w * 0.7f, h * 0.55f, 8, gangB, gangB, h * 0.15f)
-                for (k in 0 until 5) person(w * (0.12f + (k % 3) * 0.08f), h * (0.45f + (k / 3) * 0.2f), police, Color(0xFF93C5FD))
-                person(w * 0.3f, h * 0.55f, police, Color(0xFF93C5FD), 1.6f)
-                drawRect(Color(0xFFFF2D2D), topLeft = Offset(w * 0.3f - h * 0.05f, h * 0.34f), size = androidx.compose.ui.geometry.Size(h * 0.05f, h * 0.03f))
-                drawRect(Color(0xFF2D6BFF), topLeft = Offset(w * 0.3f, h * 0.34f), size = androidx.compose.ui.geometry.Size(h * 0.05f, h * 0.03f))
-                arrow(Offset(w * 0.38f, h * 0.55f), Offset(w * 0.52f, h * 0.55f), Ui.TextMuted)
-            }
-            OnboardingArt.SPECIAL -> {
-                crowd(w * 0.5f, h * 0.55f, 22, gangA, gangAHead, h * 0.25f)
-                listOf(0.08f to 0.3f, 0.1f to 0.75f, 0.9f to 0.3f, 0.92f to 0.72f, 0.5f to 0.1f).forEach { (x, y) ->
-                    person(w * x, h * y, special, Color(0xFF0A0A12), 1.1f)
-                }
-            }
-            OnboardingArt.CONTROLS -> {
-                val c = Offset(w * 0.5f, h * 0.55f)
-                drawCircle(Ui.TextMuted, radius = h * 0.3f, center = c, style = Stroke(width = h * 0.02f))
-                drawCircle(Ui.Text.copy(alpha = 0.7f), radius = h * 0.11f, center = c + Offset(h * 0.16f, -h * 0.08f))
-                arrow(c, c + Offset(h * 0.12f, -h * 0.06f), Ui.Accent)
-                person(w * 0.15f, h * 0.7f, gangA, gangAHead, 1.6f)
             }
         }
     }
