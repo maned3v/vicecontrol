@@ -5,7 +5,10 @@ Uso: python3 scripts/prepare-art.py [--preview percorso_anteprima]   (richiede P
 
 - icona Play: 512x512 PNG, quadrato pieno opaco (Google Play arrotonda gli angoli da solo)
 - grafica in evidenza: 1024x500 PNG senza trasparenza
-- icona adattiva: 108 dp con 72 dp visibili; il titolo viene tolto perché la maschera lo taglierebbe
+- icona adattiva: 108 dp con 72 dp visibili, senza titolo perché la maschera lo taglierebbe
+
+Le illustrazioni in store/originals sono senza titolo: lo aggiunge questo script da title.png
+(disegnato da scripts/draw-title.py), alla grandezza finale di ogni immagine.
 """
 import sys
 from pathlib import Path
@@ -22,37 +25,27 @@ DENSITIES = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 4
 VIEW_CENTER, VIEW_SIZE = (1000, 840), 1900
 
 
-def without_title(icon: Image.Image) -> Image.Image:
-    """Sostituisce il titolo con lo sfondo sfumato, stimato dai pixel liberi attorno, e richiude il rombo."""
-    a = np.asarray(icon).astype(np.float64)
-    mask = np.zeros(a.shape[:2], np.uint8)
-    for x0, y0, x1, y1 in [(655, 1490, 1345, 1740), (435, 1700, 1560, 1940)]:
-        mask[y0:y1, x0:x1] = 1
-    # il rombo non deve influenzare il colore dello sfondo ricostruito
-    diamond = (a[..., 0] > 220) & (a[..., 0] - a[..., 2] > 120)
-    diamond[:1380] = False
-    unknown = cv2.dilate(((mask > 0) | diamond).astype(np.uint8), np.ones((17, 17), np.uint8)) > 0
-    # interpolazione armonica a 1/8 della risoluzione: il riempimento si raccorda ai bordi senza scalini
-    q = 8
-    u = unknown.reshape(2000 // q, q, 2000 // q, q).max((1, 3))
-    low = cv2.resize(a, (2000 // q,) * 2, interpolation=cv2.INTER_AREA)
-    low[u] = low[~u & (np.arange(2000 // q)[:, None] > 180)].mean(0)
-    for _ in range(12000):
-        n = np.pad(low, ((1, 1), (1, 1), (0, 0)), mode="edge")
-        low[u] = ((n[:-2, 1:-1] + n[2:, 1:-1] + n[1:-1, :-2] + n[1:-1, 2:]) / 4)[u]
-    fill = cv2.resize(low, (2000, 2000), interpolation=cv2.INTER_CUBIC)
-    m = cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 4)[..., None]
-    img = Image.fromarray(np.clip(a * (1 - m) + fill * m, 0, 255).astype(np.uint8))
-    s = 4
-    # punta inferiore del rombo, coperta in origine dal titolo
-    tip = Image.new("L", (400 * s, 200 * s), 0)
-    t = np.linspace(0, 1, 40)
-    p0, p1, p2 = np.array([940, 1508]), np.array([1002, 1539]), np.array([1064, 1508])
-    curve = [tuple(((1 - k) ** 2 * p0 + 2 * k * (1 - k) * p1 + k * k * p2 - [800, 1400]) * s) for k in t]
-    top = [((1064 + 50 - 800) * s, (1483 - 1400) * s), ((940 - 50 - 800) * s, (1483 - 1400) * s)]
-    ImageDraw.Draw(tip).polygon(curve + top, fill=255)
-    img.paste((254, 214, 45), (800, 1400), tip.resize((400, 200), Image.LANCZOS))
-    return img
+# Riquadro del contorno al neon del titolo in ogni illustrazione, in pixel dell'originale.
+TITLE_BOX = {
+    "splash": (111, 174, 1017, 583),
+    "banner": (642, 65, 1359, 382),
+    "key-art": (366, 1418, 1636, 1908),
+    "icon": (445, 1493, 1553, 1932),
+}
+
+
+def titled(name: str, width: int) -> Image.Image:
+    """Illustrazione larga [width] con il titolo montato direttamente a quella grandezza, così resta nitido."""
+    plate = Image.open(SRC / f"{name}.jpg").convert("RGB")
+    title = Image.open(SRC / "title.png")
+    k = width / plate.width
+    out = plate.resize((width, round(plate.height * k)), Image.LANCZOS)
+    ys, xs = np.where(np.asarray(title)[..., 3] > 250)
+    x0, y0, x1, y1 = TITLE_BOX[name]
+    sx, sy = (x1 - x0) * k / (xs.max() - xs.min()), (y1 - y0) * k / (ys.max() - ys.min())
+    layer = title.resize((round(title.width * sx), round(title.height * sy)), Image.LANCZOS)
+    out.paste(layer, (round(x0 * k - xs.min() * sx), round(y0 * k - ys.min() * sy)), layer)
+    return out
 
 
 def adaptive_layer(icon: Image.Image) -> Image.Image:
@@ -78,24 +71,24 @@ def splash(art: Image.Image) -> Image.Image:
 
 
 def main() -> None:
-    icon = Image.open(SRC / "icon.jpg").convert("RGB")
-    banner = Image.open(SRC / "banner.jpg").convert("RGB")
-    art = Image.open(SRC / "splash.jpg").convert("RGB")
+    art = titled("splash", 1440)
 
-    icon.resize((512, 512), Image.LANCZOS).save(ROOT / "store/icon-512.png", optimize=True)
-    icon.resize((512, 512), Image.LANCZOS).save(ROOT / "app/src/main/ic_launcher-playstore.png", optimize=True)
-    feature = banner.resize((1024, 500), Image.LANCZOS)
+    icon = titled("icon", 512)
+    icon.save(ROOT / "store/icon-512.png", optimize=True)
+    icon.save(ROOT / "app/src/main/ic_launcher-playstore.png", optimize=True)
+    titled("key-art", 2000).save(ROOT / "store/key-art.jpg", quality=95, subsampling=0)
+    feature = titled("banner", 1024).resize((1024, 500), Image.LANCZOS)
     feature.save(ROOT / "store/feature-graphic-1024x500.png", optimize=True)
 
-    layer = adaptive_layer(without_title(icon))
+    layer = adaptive_layer(Image.open(SRC / "icon.jpg").convert("RGB"))
     for name, px in DENSITIES.items():
         d = RES / f"mipmap-{name}"
         d.mkdir(exist_ok=True)
         layer.resize((px, px), Image.LANCZOS).save(d / "ic_launcher_foreground.webp", quality=92, method=6)
     nodpi = RES / "drawable-nodpi"
     nodpi.mkdir(exist_ok=True)
-    splash(art).save(nodpi / "splash_art.webp", quality=86, method=6)
-    feature.save(nodpi / "menu_banner.webp", quality=88, method=6)
+    splash(art).save(nodpi / "splash_art.webp", quality=90, method=6)
+    titled("banner", 1440).save(nodpi / "menu_banner.webp", quality=88, method=6)
     for page in ("goal", "fight", "loot", "police", "special", "controls"):
         guide = Image.open(SRC / f"guide-{page}.jpg").convert("RGB").resize((1000, 1000), Image.LANCZOS)
         guide.save(nodpi / f"guide_{page}.webp", quality=84, method=6)
