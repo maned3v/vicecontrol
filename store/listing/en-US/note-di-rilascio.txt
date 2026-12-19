@@ -1,0 +1,5 @@
+First release of Turf Control.
+• 10 gangs, 3 difficulty levels and matches from 1 to 10 minutes
+• Loot, reputation, police and a special unit
+• Illustrated guide and personal leaderboard
+• Available in English and Italian
