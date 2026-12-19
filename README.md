@@ -12,7 +12,7 @@ personaggi instanziati, ombre e oggetti di scena.
 
 ## APK di prova
 
-`dist/TurfControl-test-v0.2.0.apk` è una build per provare il gioco su altri dispositivi:
+`dist/TurfControl-test-v0.3.0.apk` è una build per provare il gioco su altri dispositivi:
 
 - ottimizzata come una release (R8, non debuggabile), firmata con la chiave di debug;
 - package `com.manedev.turfcontrol.benchmark`: si installa accanto alla versione di sviluppo;
@@ -23,7 +23,7 @@ Installazione: copiare l'APK sul telefono e aprirlo (consentendo l'installazione
 sconosciute), oppure con un cavo o il debug wireless:
 
 ```bash
-adb install -r dist/TurfControl-test-v0.2.0.apk
+adb install -r dist/TurfControl-test-v0.3.0.apk
 ```
 
 Per rigenerarlo: `./gradlew :app:assembleBenchmark` e copiare

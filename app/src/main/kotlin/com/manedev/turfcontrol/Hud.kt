@@ -3,8 +3,6 @@ package com.manedev.turfcontrol
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,8 +34,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextMeasurer
@@ -91,34 +87,6 @@ internal fun HudCounter(
             }
         }
         if (!iconFirst) picture()
-    }
-}
-
-/** Unico comando dell'HUD: tre linee senza sfondo, con un'area di tocco di 48 dp. */
-@Composable
-internal fun HudMenuButton(description: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(48.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClickLabel = description,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.CenterEnd,
-    ) {
-        Canvas(Modifier.padding(end = 3.dp).size(width = 26.dp, height = 22.dp)) {
-            val t = 4.dp.toPx()
-            for ((color, width) in listOf(Ui.Ink to t + 2.5.dp.toPx(), Color.White to t)) {
-                for (k in 0..2) {
-                    val y = t / 2 + (size.height - t) * k / 2
-                    drawLine(color, Offset(t / 2, y), Offset(size.width - t / 2, y), width, StrokeCap.Round)
-                }
-            }
-        }
     }
 }
 
